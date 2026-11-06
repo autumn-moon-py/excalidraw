@@ -451,6 +451,8 @@ export interface AppState {
   selectedLinearElement: LinearElementEditor | null;
   snapLines: readonly SnapLine[];
   rulerMeasurement: RulerMeasurement | null;
+  /** 量尺单位基准：多少格算 1 个单位，默认 1 */
+  rulerUnitBase: number;
   originSnapOffset: {
     x: number;
     y: number;

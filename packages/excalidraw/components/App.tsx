@@ -1237,10 +1237,12 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     const distance = Math.hypot(snappedX - startX, snappedY - startY);
+    const unitBase =
+      this.state.rulerUnitBase > 0 ? this.state.rulerUnitBase : 1;
     return {
       start: [startX, startY],
       end: [snappedX, snappedY],
-      length: Math.round(grid ? distance / grid : distance),
+      length: Math.round(grid ? distance / grid / unitBase : distance),
     };
   };
 

@@ -117,6 +117,7 @@ export const getDefaultAppState = (): Omit<
     selectedLinearElement: null,
     snapLines: [],
     rulerMeasurement: null,
+    rulerUnitBase: 1,
     originSnapOffset: {
       x: 0,
       y: 0,
@@ -249,6 +250,8 @@ const APP_STATE_STORAGE_CONF = (<
   selectedLinearElement: { browser: true, export: false, server: false },
   snapLines: { browser: false, export: false, server: false },
   rulerMeasurement: { browser: false, export: false, server: false },
+  // 量尺基准属于图纸数据，随文件一起保存
+  rulerUnitBase: { browser: true, export: true, server: true },
   originSnapOffset: { browser: false, export: false, server: false },
   objectsSnapModeEnabled: { browser: true, export: false, server: false },
   userToFollow: { browser: false, export: false, server: false },

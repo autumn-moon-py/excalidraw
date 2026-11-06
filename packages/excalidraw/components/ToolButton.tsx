@@ -35,6 +35,7 @@ type ToolButtonBaseProps = {
   className?: string;
   style?: CSSProperties;
   isLoading?: boolean;
+  onContextMenu?(event: React.MouseEvent): void;
 };
 
 type ToolButtonProps =
@@ -139,6 +140,7 @@ export const ToolButton = React.forwardRef(
           aria-label={props["aria-label"]}
           type={type}
           onClick={onClick}
+          onContextMenu={props.onContextMenu}
           ref={innerRef}
           disabled={isLoading || props.isLoading || !!props.disabled}
         >
@@ -171,6 +173,7 @@ export const ToolButton = React.forwardRef(
       <label
         className={clsx("ToolIcon", className)}
         title={props.title}
+        onContextMenu={props.onContextMenu}
         onPointerDown={(event) => {
           lastPointerTypeRef.current = event.pointerType || null;
           props.onPointerDown?.({ pointerType: event.pointerType || null });

@@ -977,6 +977,25 @@ export const ShapesSwitcher = ({
   const stylesPanelMode = useStylesPanelMode();
   const isCompactStylesPanel = stylesPanelMode === "compact";
   const actionManager = useExcalidrawActionManager();
+  const { container } = useExcalidrawContainer();
+
+  // 量尺单位基准右键菜单：锚点跟随鼠标位置
+  const [isRulerMenuOpen, setIsRulerMenuOpen] = useState(false);
+  const [rulerUnitDraft, setRulerUnitDraft] = useState("1");
+  const rulerMenuPositionRef = useRef({ x: 0, y: 0 });
+  const rulerUnitInputRef = useRef<HTMLInputElement>(null);
+  const rulerMenuAnchorRef = useRef({
+    getBoundingClientRect: () =>
+      new DOMRect(
+        rulerMenuPositionRef.current.x,
+        rulerMenuPositionRef.current.y,
+        0,
+        0,
+      ),
+  });
+  const rulerUnitDraftValue = Number(rulerUnitDraft);
+  const isValidRulerUnitDraft =
+    Number.isFinite(rulerUnitDraftValue) && rulerUnitDraftValue > 0;
 
   const SELECTION_TOOLS = [
     {
@@ -1072,6 +1091,20 @@ export const ShapesSwitcher = ({
               aria-label={capitalizeString(label)}
               aria-keyshortcuts={shortcut}
               data-testid={`toolbar-${value}`}
+              onContextMenu={
+                value === "ruler"
+                  ? (event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      rulerMenuPositionRef.current = {
+                        x: event.clientX,
+                        y: event.clientY,
+                      };
+                      setRulerUnitDraft(String(app.state.rulerUnitBase));
+                      setIsRulerMenuOpen(true);
+                    }
+                  : undefined
+              }
               onPointerDown={({ pointerType }) => {
                 if (!app.state.penDetected && pointerType === "pen") {
                   app.togglePenMode(true);
@@ -1093,6 +1126,76 @@ export const ShapesSwitcher = ({
           );
         },
       )}
+
+      {isRulerMenuOpen && (
+        <Popover.Root open onOpenChange={setIsRulerMenuOpen}>
+          <Popover.Anchor virtualRef={rulerMenuAnchorRef} />
+          <Popover.Portal container={container ?? undefined}>
+            <Popover.Content
+              className="ruler-unit-menu"
+              side="bottom"
+              align="start"
+              sideOffset={4}
+              collisionBoundary={container ?? undefined}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                rulerUnitInputRef.current?.focus();
+                rulerUnitInputRef.current?.select();
+              }}
+            >
+              <div className="ruler-unit-menu__title">
+                {t("toolBar.rulerUnitBase")}
+              </div>
+              <form
+                className="ruler-unit-menu__form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!isValidRulerUnitDraft) {
+                    return;
+                  }
+                  setAppState({ rulerUnitBase: rulerUnitDraftValue });
+                  setIsRulerMenuOpen(false);
+                }}
+              >
+                <label className="ruler-unit-menu__row">
+                  <span>{t("toolBar.rulerUnitBaseFormula")}</span>
+                  <input
+                    ref={rulerUnitInputRef}
+                    className="ruler-unit-menu__input"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={rulerUnitDraft}
+                    aria-label={t("toolBar.rulerUnitBase")}
+                    onChange={(event) => setRulerUnitDraft(event.target.value)}
+                  />
+                  <span>{t("toolBar.rulerUnitBaseGrid")}</span>
+                </label>
+                <div className="ruler-unit-menu__actions">
+                  <button
+                    type="button"
+                    className="ruler-unit-menu__reset"
+                    onClick={() => {
+                      setAppState({ rulerUnitBase: 1 });
+                      setIsRulerMenuOpen(false);
+                    }}
+                  >
+                    {t("toolBar.rulerUnitBaseReset")}
+                  </button>
+                  <button
+                    type="submit"
+                    className="ruler-unit-menu__confirm"
+                    disabled={!isValidRulerUnitDraft}
+                  >
+                    {t("buttons.confirm")}
+                  </button>
+                </div>
+              </form>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+
       <div className="App-toolbar__divider" />
 
       <DropdownMenu open={isExtraToolsMenuOpen}>

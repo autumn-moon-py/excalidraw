@@ -971,6 +971,12 @@ export const restoreAppState = (
     gridStep: getNormalizedGridStep(
       isFiniteNumber(appState.gridStep) ? appState.gridStep : DEFAULT_GRID_STEP,
     ),
+    // 旧图纸没有该字段时回落为 1，非法值同样回落
+    rulerUnitBase:
+      isFiniteNumber(nextAppState.rulerUnitBase) &&
+      nextAppState.rulerUnitBase > 0
+        ? nextAppState.rulerUnitBase
+        : 1,
     editingFrame: null,
   };
 };
