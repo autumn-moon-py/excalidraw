@@ -1246,6 +1246,34 @@ class App extends React.Component<AppProps, AppState> {
     };
   };
 
+  // 量尺联动：把选中元素按量尺起点→终点的位移量整体平移
+  private moveSelectedElementsByRuler = (
+    measurement: RulerMeasurement,
+    pointerDownState: PointerDownState,
+  ) => {
+    const offset = {
+      x: measurement.end[0] - measurement.start[0],
+      y: measurement.end[1] - measurement.start[1],
+    };
+    if (offset.x === 0 && offset.y === 0) {
+      return;
+    }
+    const selectedElements = this.scene.getSelectedElements(this.state);
+    if (!selectedElements.length) {
+      return;
+    }
+    // 位移量已在量尺内完成吸附，这里不再二次吸附
+    dragSelectedElements(
+      pointerDownState,
+      selectedElements,
+      offset,
+      this.scene,
+      { x: 0, y: 0 },
+      null,
+    );
+    this.store.scheduleCapture();
+  };
+
   private getHTMLIFrameElement(
     element: ExcalidrawIframeLikeElement,
   ): HTMLIFrameElement | undefined {
@@ -5373,9 +5401,11 @@ class App extends React.Component<AppProps, AppState> {
         snapLines: prevState.snapLines.length ? [] : prevState.snapLines,
         originSnapOffset: null,
         activeEmbeddable: null,
-        selectedLinearElement: isSelectionLikeTool(nextActiveTool.type)
-          ? prevState.selectedLinearElement
-          : null,
+        selectedLinearElement:
+          isSelectionLikeTool(nextActiveTool.type) ||
+          nextActiveTool.type === "ruler"
+            ? prevState.selectedLinearElement
+            : null,
       } as const;
 
       if (nextActiveTool.type === "freedraw") {
@@ -5396,7 +5426,11 @@ class App extends React.Component<AppProps, AppState> {
                 multiElement: null,
               }),
         };
-      } else if (nextActiveTool.type !== "selection") {
+      } else if (
+        nextActiveTool.type !== "selection" &&
+        // 量尺与选中元素联动，切换时保留选区
+        nextActiveTool.type !== "ruler"
+      ) {
         return {
           ...prevState,
           ...commonResets,
@@ -7343,7 +7377,10 @@ class App extends React.Component<AppProps, AppState> {
       return;
     }
 
-    this.clearSelectionIfNotUsingSelection();
+    // 量尺工具下保留选中状态，松手时按量尺位移量平移选区
+    if (this.state.activeTool.type !== "ruler") {
+      this.clearSelectionIfNotUsingSelection();
+    }
     this.updateBindingEnabledOnPointerMove(event);
 
     if (this.handleSelectionOnPointerDown(event, pointerDownState)) {
@@ -10924,6 +10961,8 @@ class App extends React.Component<AppProps, AppState> {
       }
 
       if (
+        // 量尺下保留选中，松手时按位移量平移
+        this.state.activeTool.type !== "ruler" &&
         // do not clear selection if lasso is active
         this.state.activeTool.type !== "lasso" &&
         // not elbow midpoint dragged
@@ -11017,8 +11056,16 @@ class App extends React.Component<AppProps, AppState> {
         return;
       }
 
-      // 量尺不产生元素，结束后保持工具激活以便连续测量
+      // 量尺不产生元素；若有选中元素，松手时按量尺位移量整体平移
       if (activeTool.type === "ruler") {
+        this.moveSelectedElementsByRuler(
+          this.getRulerMeasurement(
+            pointerDownState.origin,
+            sceneCoords,
+            !!childEvent[KEYS.CTRL_OR_CMD],
+          ),
+          pointerDownState,
+        );
         return;
       }
 
