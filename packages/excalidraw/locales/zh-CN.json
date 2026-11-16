@@ -315,6 +315,7 @@
     "rulerUnitBase": "量尺单位基准",
     "rulerUnitBaseFormula": "1 个单位 =",
     "rulerUnitBaseGrid": "格",
+    "rulerUnitBasePixel": "像素",
     "rulerUnitBaseReset": "恢复为 1",
     "hand": "抓手（平移工具）",
     "extraTools": "更多工具",

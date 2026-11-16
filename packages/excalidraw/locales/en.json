@@ -317,6 +317,7 @@
     "rulerUnitBase": "Ruler unit base",
     "rulerUnitBaseFormula": "1 unit =",
     "rulerUnitBaseGrid": "grid",
+    "rulerUnitBasePixel": "px",
     "rulerUnitBaseReset": "Reset to 1",
     "hand": "Hand (panning tool)",
     "extraTools": "More tools",

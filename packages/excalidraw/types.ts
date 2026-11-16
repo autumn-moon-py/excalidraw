@@ -166,7 +166,8 @@ export type ElementOrToolType = ExcalidrawElementType | ToolType | "custom";
 export type RulerMeasurement = {
   start: [number, number];
   end: [number, number];
-  // 显示长度：格子模式下单位为网格1格，否则为场景像素，始终取整
+  // 显示长度：格子模式下以网格1格为基准，未开网格以场景像素为基准，
+  // 均按 rulerUnitBase 换算后取整
   length: number;
 };
 
@@ -451,7 +452,7 @@ export interface AppState {
   selectedLinearElement: LinearElementEditor | null;
   snapLines: readonly SnapLine[];
   rulerMeasurement: RulerMeasurement | null;
-  /** 量尺单位基准：多少格算 1 个单位，默认 1 */
+  /** 量尺单位基准：多少格（未开网格时为多少场景像素）算 1 个单位，默认 1 */
   rulerUnitBase: number;
   originSnapOffset: {
     x: number;

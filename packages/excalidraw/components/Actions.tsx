@@ -1169,7 +1169,11 @@ export const ShapesSwitcher = ({
                     aria-label={t("toolBar.rulerUnitBase")}
                     onChange={(event) => setRulerUnitDraft(event.target.value)}
                   />
-                  <span>{t("toolBar.rulerUnitBaseGrid")}</span>
+                  <span>
+                    {app.state.gridModeEnabled
+                      ? t("toolBar.rulerUnitBaseGrid")
+                      : t("toolBar.rulerUnitBasePixel")}
+                  </span>
                 </label>
                 <div className="ruler-unit-menu__actions">
                   <button

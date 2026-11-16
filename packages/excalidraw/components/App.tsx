@@ -1204,13 +1204,15 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   // 量尺：格子模式下端点吸附到格子中心点（每格正中），接近45度时吸附为精确对角线；
-  // 长度单位为网格1格，始终取整；按住Ctrl可临时自由测量
+  // 长度按单位基准换算（格子模式=格数，未开网格=场景像素），始终取整；
+  // 按住Ctrl可临时自由测量（原始像素，跳过吸附与单位换算）
   private getRulerMeasurement = (
     origin: { x: number; y: number },
     current: { x: number; y: number },
     free: boolean,
   ): RulerMeasurement => {
-    const grid = free ? null : this.getEffectiveGridSize();
+    const effectiveGrid = this.getEffectiveGridSize();
+    const grid = free ? null : effectiveGrid;
     // 吸附到最近的格子中心（格线交点为格子角，中心点坐标为 (n + 0.5) * grid）
     const snapCoord = (v: number) =>
       grid ? (Math.round(v / grid - 0.5) + 0.5) * grid : v;
@@ -1239,10 +1241,17 @@ class App extends React.Component<AppProps, AppState> {
     const distance = Math.hypot(snappedX - startX, snappedY - startY);
     const unitBase =
       this.state.rulerUnitBase > 0 ? this.state.rulerUnitBase : 1;
+    // 网格开启且未按 Ctrl：按格换算；网格开启且按 Ctrl：原始像素；
+    // 未开网格：以场景像素为基准按单位换算
+    const length = grid
+      ? distance / grid / unitBase
+      : effectiveGrid
+      ? distance
+      : distance / unitBase;
     return {
       start: [startX, startY],
       end: [snappedX, snappedY],
-      length: Math.round(grid ? distance / grid / unitBase : distance),
+      length: Math.round(length),
     };
   };
 
