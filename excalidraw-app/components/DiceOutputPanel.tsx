@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { CloseIcon } from "@excalidraw/excalidraw/components/icons";
+
 import "./DiceOutputPanel.scss";
 
 import type { DesktopDiceOutputMessage } from "../global";
@@ -11,11 +13,12 @@ const toCssColor = (argb: number) =>
 /**
  * 右下角骰子输出展示区。
  *
- * 只读：消息由 gm_hub 通过本地桥接推送，这里仅按到达顺序渲染。
+ * 消息由 gm_hub 通过本地桥接推送；右上角按钮与 gm_hub 的清空按钮等价，
+ * 会清空主进程缓存并广播，所有窗口同步消失。
  */
 const DiceOutputPanel = () => {
   const [messages, setMessages] = useState<DesktopDiceOutputMessage[]>([]);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const unsubscribe = window.electronAPI?.onDiceOutput((next) =>
@@ -25,9 +28,9 @@ const DiceOutputPanel = () => {
   }, []);
 
   useEffect(() => {
-    const panel = panelRef.current;
-    if (panel) {
-      panel.scrollTop = panel.scrollHeight;
+    const list = listRef.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
     }
   }, [messages]);
 
@@ -35,21 +38,34 @@ const DiceOutputPanel = () => {
     return null;
   }
 
+  const clearMessages = () => {
+    // 先本地清空保证即时反馈，主进程随后广播空数组
+    setMessages([]);
+    void window.electronAPI?.clearDiceOutput();
+  };
+
   return (
-    <div
-      className="dice-output-panel"
-      ref={panelRef}
-      data-testid="dice-output-panel"
-    >
-      {messages.map((message, index) => (
-        <div
-          className="dice-output-panel__item"
-          key={`${message.id}-${index}`}
-          style={{ color: toCssColor(message.colorValue) }}
-        >
-          {message.text}
-        </div>
-      ))}
+    <div className="dice-output-panel" data-testid="dice-output-panel">
+      <button
+        type="button"
+        className="dice-output-panel__clear"
+        title="清空骰子输出"
+        aria-label="清空骰子输出"
+        onClick={clearMessages}
+      >
+        {CloseIcon}
+      </button>
+      <div className="dice-output-panel__list" ref={listRef}>
+        {messages.map((message, index) => (
+          <div
+            className="dice-output-panel__item"
+            key={`${message.id}-${index}`}
+            style={{ color: toCssColor(message.colorValue) }}
+          >
+            {message.text}
+          </div>
+        ))}
+      </div>
     </div>
   );
 };

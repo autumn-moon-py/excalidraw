@@ -138,7 +138,7 @@ const MenuItemHelp = () => {
   return (
     <WelcomeScreenMenuItem
       onSelect={() => actionManager.executeAction(actionShortcuts)}
-      shortcut="?"
+      shortcut="Shift+?"
       icon={HelpIcon}
     >
       {t("helpDialog.title")}

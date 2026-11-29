@@ -7,12 +7,59 @@
   box-sizing: border-box;
   width: 280px;
   height: 130px;
-  padding: 8px 10px;
-  overflow-y: auto;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.53);
-  // 纯展示，不拦截画布操作
+  // 纯展示，不拦截画布操作；仅清空按钮单独放行
   pointer-events: none;
+
+  &__clear {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.55);
+    line-height: 0;
+    cursor: pointer;
+    pointer-events: auto;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: rgba(255, 255, 255, 0.95);
+    }
+
+    svg {
+      width: 14px;
+      height: 14px;
+    }
+  }
+
+  &__list {
+    box-sizing: border-box;
+    height: 100%;
+    // 右侧留出关闭按钮的位置
+    padding: 8px 26px 8px 10px;
+    overflow-y: auto;
+
+    // 面板在 .excalidraw 作用域之外，拿不到全局细滚动条样式；
+    // 默认 15px 滚动条会压在关闭按钮上，这里单独收窄到 4px
+    &::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 2px;
+    }
+  }
 
   &__item {
     margin-bottom: 4px;

@@ -14,4 +14,5 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("excalidraw:dice-output", listener);
     return () => ipcRenderer.removeListener("excalidraw:dice-output", listener);
   },
+  clearDiceOutput: () => ipcRenderer.invoke("excalidraw:dice-output-clear"),
 });

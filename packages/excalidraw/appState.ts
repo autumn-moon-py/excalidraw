@@ -93,6 +93,7 @@ export const getDefaultAppState = (): Omit<
     hoveredElementIds: {},
     selectedGroupIds: {},
     groupNames: {},
+    collapsedLayerGroups: {},
     selectedElementsAreBeingDragged: false,
     selectionElement: null,
     shouldCacheIgnoreZoom: false,
@@ -226,6 +227,7 @@ const APP_STATE_STORAGE_CONF = (<
   selectedGroupIds: { browser: true, export: false, server: false },
   // 分组名称属于场景数据，需随文件导出
   groupNames: { browser: true, export: true, server: false },
+  collapsedLayerGroups: { browser: true, export: true, server: false },
   selectedElementsAreBeingDragged: {
     browser: false,
     export: false,

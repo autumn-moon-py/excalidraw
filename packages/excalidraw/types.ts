@@ -423,6 +423,8 @@ export interface AppState {
   selectedGroupIds: { [groupId: string]: boolean };
   /** 图层面板：分组的自定义名称，key 为 groupId */
   groupNames: Record<string, string>;
+  /** 图层面板：已折叠的图层 id（分组/画框），随白板文件保存 */
+  collapsedLayerGroups: Record<string, boolean>;
   /** group being edited when you drill down to its constituent element
     (e.g. when you double-click on a group's element) */
   editingGroupId: GroupId | null;

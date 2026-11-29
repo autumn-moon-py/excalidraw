@@ -31,7 +31,6 @@ import {
   actionToggleStats,
 } from "../actions";
 import { actionToggleViewMode } from "../actions/actionToggleViewMode";
-import { getShortcutFromShortcutName } from "../actions/shortcuts";
 
 import { alignActionsPredicate } from "../actions/actionAlign";
 import { trackEvent } from "../analytics";
@@ -1237,25 +1236,6 @@ export const ShapesSwitcher = ({
             }}
           >
             {t("labels.toggleGrid")}
-          </DropdownMenu.ItemCheckbox>
-          <DropdownMenu.ItemCheckbox
-            checked={app.state.zenModeEnabled}
-            onSelect={(event) => {
-              actionManager.executeAction(actionToggleZenMode, "ui");
-              event.preventDefault();
-            }}
-          >
-            {t("buttons.zenMode")}
-          </DropdownMenu.ItemCheckbox>
-          <DropdownMenu.ItemCheckbox
-            checked={app.state.viewModeEnabled}
-            shortcut={getShortcutFromShortcutName("viewMode")}
-            onSelect={(event) => {
-              actionManager.executeAction(actionToggleViewMode, "ui");
-              event.preventDefault();
-            }}
-          >
-            {t("labels.viewMode")}
           </DropdownMenu.ItemCheckbox>
           <DropdownMenu.ItemCheckbox
             checked={app.state.stats.open}

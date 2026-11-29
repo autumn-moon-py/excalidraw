@@ -33,7 +33,39 @@ Start-Process -FilePath "excalidraw-app\dist-electron\Excalidraw Setup <版本>.
 
 ## 桌面端状态持久化
 
-Electron 下 `LocalData.persistAppStateLocally = false`，`appState` **不会**写入 localStorage。新增 UI 偏好（折叠、筛选、面板状态等）若要跨会话记忆，需单独使用 localStorage 键，例如图层面板的 `excalidraw-layers-collapsed`。
+Electron 下 `LocalData.persistAppStateLocally = false`，`appState` **不会**写入 localStorage。需要持久化的状态分两类处理：
+
+- **随白板文件走**：加到 `packages/excalidraw/appState.ts` 的 `APP_STATE_STORAGE_CONF`（`export: true`），并在 `packages/excalidraw/data/restore.ts` 对缺字段/非法值做回退，否则旧文件打开会拿到 `undefined`。现有字段：`groupNames`、`collapsedLayerGroups`。
+- **仅本机 UI 偏好**：单独使用 localStorage 键。图层面板使用 `excalidraw-layers-docked`、`excalidraw-layers-width`、`excalidraw-layers-open`、`excalidraw-layers-scroll`。
+
+## 图层面板
+
+入口：画布右上角的 `Sidebar.Trigger`（`LayerSidebarTrigger`），快捷键 `Ctrl+L`（在 `excalidraw-app/App.tsx` 内监听）。
+
+代码在 `excalidraw-app/components/LayerPanel/`：
+
+- `layers.ts`：数据层，负责建树与所有元素操作（显隐、锁定、改名、删除、拖拽重排/换组/换画框、编组/解组、复制）。每个操作只调用一次 `updateScene`，一次拖拽只产生一条撤销记录。
+- `LayerPanel.tsx`：交互层，包含搜索、折叠、多选、键盘导航、右键菜单、拖拽落点判定，行数超过 150 时启用窗口化渲染。
+- `LayerSidebar.tsx`：侧栏容器，负责停靠、拖拽宽度、打开状态记忆。
+
+树结构约定：
+
+- 面板自上而下 = 画布从最上层到最下层；画框只能位于顶层。
+- 形状内的绑定文字跟随容器，不单独成行。
+- 元素带分组时归入最内层分组，外层分组再挂到更外层分组或所在画框。
+- 折叠状态存 `appState.collapsedLayerGroups`，分组名存 `appState.groupNames`，两者都随文件导出。
+
+## 骰子输出面板
+
+桌面端右下角浮层，消息由 gm_hub 通过本地桥接推送到主进程：
+
+- HTTP 桥接监听 `http://127.0.0.1:45870`：`GET /dice-output/health`、`POST /dice-output/message`、`POST /dice-output/clear`。
+- 渲染进程的清空按钮走 IPC `excalidraw:dice-output-clear`，主进程清空缓存后向所有窗口广播空数组。
+- 面板整体 `pointer-events: none`，只有清空按钮单独放行；面板在 `.excalidraw` 作用域之外，滚动条样式需在 `DiceOutputPanel.scss` 内单独设置。
+
+## 帮助面板
+
+`Shift+?` 打开。内容为 `packages/excalidraw/components/HelpDialog.tsx` 中硬编码的中文分组（上手步骤 + 画布/元素/编辑/排列/图层/视图/文件），不走 i18n；调整快捷键或图层操作时需同步该文件。
 
 ## 提交前校验
 

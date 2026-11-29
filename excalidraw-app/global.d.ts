@@ -29,6 +29,7 @@ interface ElectronAPI {
   onDiceOutput: (
     callback: (messages: DesktopDiceOutputMessage[]) => void,
   ) => () => void;
+  clearDiceOutput: () => Promise<{ ok: boolean }>;
 }
 
 declare global {

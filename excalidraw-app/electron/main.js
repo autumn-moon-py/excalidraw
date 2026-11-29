@@ -235,6 +235,13 @@ const registerIpcHandlers = () => {
     }
     return withExcalidrawExtension(filePath);
   });
+
+  // 渲染进程清空骰子输出，与 HTTP /dice-output/clear 行为一致
+  ipcMain.handle("excalidraw:dice-output-clear", () => {
+    diceOutputMessages = [];
+    sendDiceOutput();
+    return { ok: true };
+  });
 };
 
 // 单实例：已打开时，双击文件新建窗口打开，避免覆盖当前窗口内容

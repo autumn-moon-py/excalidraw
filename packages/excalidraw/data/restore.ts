@@ -977,6 +977,12 @@ export const restoreAppState = (
       nextAppState.rulerUnitBase > 0
         ? nextAppState.rulerUnitBase
         : 1,
+    // 旧图纸没有折叠记录或格式非法时回落为空
+    collapsedLayerGroups:
+      nextAppState.collapsedLayerGroups &&
+      typeof nextAppState.collapsedLayerGroups === "object"
+        ? nextAppState.collapsedLayerGroups
+        : {},
     editingFrame: null,
   };
 };

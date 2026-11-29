@@ -7,12 +7,17 @@
  * - 形状内的绑定文字不单独成行，跟随其形状。
  * - 隐藏/锁定作用到整行（分组、画框包含全部后代）。
  */
+import { arrayToMap, randomId } from "@excalidraw/common";
+
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 
 import {
+  addToGroup,
+  duplicateElements,
   getBoundTextElementId,
   newElementWith,
   syncInvalidIndices,
+  syncMovedIndices,
 } from "@excalidraw/element";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
@@ -30,8 +35,14 @@ export type LayerNode = {
   id: string;
   kind: LayerNodeKind;
   name: string;
+  /** 全部后代都隐藏时为 true */
   hidden: boolean;
+  /** 只有部分后代隐藏时为 true */
+  partiallyHidden: boolean;
+  /** 全部后代都锁定时为 true */
   locked: boolean;
+  /** 只有部分后代锁定时为 true */
+  partiallyLocked: boolean;
   /** 本行控制的全部元素 id（分组/画框为全部后代） */
   elementIds: string[];
   /** 排序用：后代元素在场景数组中的最大下标（越大越靠上） */
@@ -81,6 +92,13 @@ export const buildLayerTree = (
   elements: readonly ExcalidrawElement[],
   groupNames: Record<string, string> = {},
 ): LayerNode[] => {
+  const hiddenById = new Map(
+    elements.map((element) => [element.id, !!element.hidden]),
+  );
+  const lockedById = new Map(
+    elements.map((element) => [element.id, !!element.locked]),
+  );
+
   const zOf = new Map<string, number>();
   elements.forEach((element, index) => zOf.set(element.id, index));
 
@@ -105,7 +123,9 @@ export const buildLayerTree = (
         kind: "group",
         name: "分组",
         hidden: false,
+        partiallyHidden: false,
         locked: false,
+        partiallyLocked: false,
         elementIds: [],
         zKey: -1,
         children: [],
@@ -124,7 +144,9 @@ export const buildLayerTree = (
       kind: "frame",
       name: getElementDisplayName(element),
       hidden: !!element.hidden,
+      partiallyHidden: false,
       locked: !!element.locked,
+      partiallyLocked: false,
       elementIds: [element.id],
       zKey: zOf.get(element.id) ?? -1,
       children: [],
@@ -143,7 +165,9 @@ export const buildLayerTree = (
       kind: "element",
       name: getElementDisplayName(element),
       hidden: !!element.hidden,
+      partiallyHidden: false,
       locked: !!element.locked,
+      partiallyLocked: false,
       elementIds: [element.id],
       zKey: zOf.get(element.id) ?? -1,
       children: [],
@@ -184,9 +208,6 @@ export const buildLayerTree = (
     pushChild(parentId, id);
   }
 
-  const isFullyHidden = (node: LayerNode): boolean =>
-    node.hidden && node.children.every(isFullyHidden);
-
   // 自底向上汇总
   const build = (id: string): LayerNode => {
     const node = nodes.get(id)!;
@@ -204,9 +225,19 @@ export const buildLayerTree = (
     node.elementIds = elementIds;
     node.zKey = zKey;
 
+    // 隐藏/锁定按后代元素统计，区分“全部 / 部分”
+    const hiddenCount = elementIds.filter(
+      (elementId) => hiddenById.get(elementId) === true,
+    ).length;
+    const lockedCount = elementIds.filter(
+      (elementId) => lockedById.get(elementId) === true,
+    ).length;
+    node.hidden = elementIds.length > 0 && hiddenCount === elementIds.length;
+    node.partiallyHidden = hiddenCount > 0 && hiddenCount < elementIds.length;
+    node.locked = elementIds.length > 0 && lockedCount === elementIds.length;
+    node.partiallyLocked = lockedCount > 0 && lockedCount < elementIds.length;
+
     if (node.children.length) {
-      node.hidden = node.children.every(isFullyHidden);
-      node.locked = node.children.every((child) => child.locked);
       if (node.kind === "group") {
         const firstName = node.children[0]?.name ?? "";
         node.name =
@@ -240,7 +271,7 @@ export const buildLayerTree = (
 };
 
 /** 展开元素 id：绑定文字跟随其容器 */
-const withBoundText = (
+export const withBoundTextElements = (
   elements: readonly ExcalidrawElement[],
   ids: Iterable<string>,
 ): Set<string> => {
@@ -273,7 +304,7 @@ export const setElementsHidden = (
   hidden: boolean,
 ) => {
   const all = app.getSceneElementsIncludingDeleted();
-  const target = withBoundText(all, elementIds);
+  const target = withBoundTextElements(all, elementIds);
   commitElements(
     app,
     all.map((element) =>
@@ -290,7 +321,7 @@ export const setElementsLocked = (
   locked: boolean,
 ) => {
   const all = app.getSceneElementsIncludingDeleted();
-  const target = withBoundText(all, elementIds);
+  const target = withBoundTextElements(all, elementIds);
   commitElements(
     app,
     all.map((element) =>
@@ -324,7 +355,7 @@ export const renameElement = (
 
 export const deleteElements = (app: LayerApp, elementIds: Iterable<string>) => {
   const all = app.getSceneElementsIncludingDeleted();
-  const target = withBoundText(all, elementIds);
+  const target = withBoundTextElements(all, elementIds);
   commitElements(
     app,
     all.map((element) =>
@@ -346,7 +377,7 @@ export const moveElements = (
   position: "above" | "below",
 ) => {
   const all = app.getSceneElementsIncludingDeleted();
-  const movingSet = withBoundText(all, movingIds);
+  const movingSet = withBoundTextElements(all, movingIds);
   const moving = all.filter((element) => movingSet.has(element.id));
   if (!moving.length) {
     return;
@@ -363,4 +394,215 @@ export const moveElements = (
     ...moving,
     ...rest.slice(insertAt),
   ]);
+};
+
+/** 整场景显隐（用于“全部显示/全部隐藏”） */
+export const setAllElementsHidden = (app: LayerApp, hidden: boolean) => {
+  const all = app.getSceneElementsIncludingDeleted();
+  commitElements(
+    app,
+    all.map((element) =>
+      !element.isDeleted && !!element.hidden !== hidden
+        ? newElementWith(element, { hidden })
+        : element,
+    ),
+  );
+};
+
+/** 只显示指定图层，其余全部隐藏（Alt+点眼睛的“单独显示”） */
+export const setOtherElementsHidden = (
+  app: LayerApp,
+  elementIds: Iterable<string>,
+) => {
+  const all = app.getSceneElementsIncludingDeleted();
+  const target = withBoundTextElements(all, elementIds);
+  commitElements(
+    app,
+    all.map((element) => {
+      if (element.isDeleted) {
+        return element;
+      }
+      const shouldHide = !target.has(element.id);
+      return !!element.hidden === shouldHide
+        ? element
+        : newElementWith(element, { hidden: shouldHide });
+    }),
+  );
+};
+
+/** 拖拽落点：目标分组链（最内层在前）、目标画框、排序锚点 */
+export type LayerDropTarget = {
+  groupChain: string[];
+  frameId: string | null;
+  /** 需要保留的分组 id（拖动的分组自身及其内部子组） */
+  preserveGroupIds?: string[];
+  /** null 表示整段移动到最底层 */
+  anchor: { id: string; position: "above" | "below" } | null;
+};
+
+/**
+ * 跨层级移动：同时处理“换组/换画框”和 z 序插入。
+ * 只提交一次 updateScene，保证一次拖拽只产生一条撤销记录。
+ */
+export const moveElementsToLayer = (
+  app: LayerApp,
+  elementIds: Iterable<string>,
+  target: LayerDropTarget,
+) => {
+  const all = app.getSceneElementsIncludingDeleted();
+  const movingSet = withBoundTextElements(all, elementIds);
+  const moving = all.filter((element) => movingSet.has(element.id));
+  if (!moving.length) {
+    return;
+  }
+  const rest = all.filter((element) => !movingSet.has(element.id));
+  // 被一起拖动的画框，其内部元素保持原有归属
+  const movingFrameIds = new Set(
+    moving
+      .filter((element) => isFrameElement(element))
+      .map((element) => element.id),
+  );
+  const isFrameContent = (element: ExcalidrawElement) =>
+    !!element.frameId && movingFrameIds.has(element.frameId);
+  const preserveGroupIds = new Set(target.preserveGroupIds ?? []);
+  const reparented = moving.map((element) =>
+    isFrameContent(element)
+      ? element
+      : newElementWith(element, {
+          // 拖动分组时保留它自己的分组结构，只替换外层归属
+          groupIds: [
+            ...element.groupIds.filter((id) => preserveGroupIds.has(id)),
+            ...target.groupChain,
+          ],
+          frameId: target.frameId,
+        }),
+  );
+  let insertAt = 0;
+  if (target.anchor) {
+    const anchorIndex = rest.findIndex(
+      (element) => element.id === target.anchor!.id,
+    );
+    if (anchorIndex !== -1) {
+      insertAt =
+        target.anchor.position === "above" ? anchorIndex + 1 : anchorIndex;
+    }
+  }
+  commitElements(app, [
+    ...rest.slice(0, insertAt),
+    ...reparented,
+    ...rest.slice(insertAt),
+  ]);
+};
+
+/** 把一批元素包进一个新分组，返回新分组 id */
+export const groupLayerElements = (
+  app: LayerApp,
+  elementIds: Iterable<string>,
+): string => {
+  const all = app.getSceneElementsIncludingDeleted();
+  const target = withBoundTextElements(all, elementIds);
+  const groupId = randomId();
+  commitElements(
+    app,
+    all.map((element) =>
+      target.has(element.id)
+        ? newElementWith(element, {
+            groupIds: addToGroup(element.groupIds, groupId, null),
+          })
+        : element,
+    ),
+  );
+  return groupId;
+};
+
+/** 解散指定分组（元素保留更高层的分组归属） */
+export const ungroupLayer = (app: LayerApp, groupId: string) => {
+  const all = app.getSceneElementsIncludingDeleted();
+  commitElements(
+    app,
+    all.map((element) =>
+      element.groupIds.includes(groupId)
+        ? newElementWith(element, {
+            groupIds: element.groupIds.filter((id) => id !== groupId),
+          })
+        : element,
+    ),
+  );
+};
+
+/** 把一批元素从指定分组移出（只去掉这一层分组） */
+export const removeElementsFromGroup = (
+  app: LayerApp,
+  elementIds: Iterable<string>,
+  groupId: string,
+) => {
+  const all = app.getSceneElementsIncludingDeleted();
+  const target = withBoundTextElements(all, elementIds);
+  commitElements(
+    app,
+    all.map((element) =>
+      target.has(element.id) && element.groupIds.includes(groupId)
+        ? newElementWith(element, {
+            groupIds: element.groupIds.filter((id) => id !== groupId),
+          })
+        : element,
+    ),
+  );
+};
+
+/** 把一批元素移入画框（保留原有分组） */
+export const moveElementsToFrame = (
+  app: LayerApp,
+  elementIds: Iterable<string>,
+  frameId: string,
+) => {
+  const all = app.getSceneElementsIncludingDeleted();
+  const target = withBoundTextElements(all, elementIds);
+  commitElements(
+    app,
+    all.map((element) =>
+      target.has(element.id) && element.frameId !== frameId
+        ? newElementWith(element, { frameId })
+        : element,
+    ),
+  );
+};
+
+/** 复制一批元素（含绑定文字），返回新元素 id，便于选中副本 */
+export const duplicateLayerElements = (
+  app: LayerApp,
+  elementIds: Iterable<string>,
+): string[] => {
+  const all = app.getSceneElementsIncludingDeleted();
+  const target = withBoundTextElements(all, elementIds);
+  const idsOfElementsToDuplicate = new Map(
+    all
+      .filter((element) => target.has(element.id) && !element.isDeleted)
+      .map((element) => [element.id, element] as const),
+  );
+  if (!idsOfElementsToDuplicate.size) {
+    return [];
+  }
+  const { elementsWithDuplicates, duplicatedElements } = duplicateElements({
+    type: "in-place",
+    elements: all,
+    idsOfElementsToDuplicate,
+    appState: { editingGroupId: null, selectedGroupIds: {} },
+    randomizeSeed: true,
+    overrides: ({ origElement, origIdToDuplicateId }) => {
+      const duplicateFrameId = origElement.frameId
+        ? origIdToDuplicateId.get(origElement.frameId)
+        : null;
+      return {
+        x: origElement.x + 10,
+        y: origElement.y + 10,
+        frameId: duplicateFrameId ?? origElement.frameId,
+      };
+    },
+  });
+  commitElements(
+    app,
+    syncMovedIndices(elementsWithDuplicates, arrayToMap(duplicatedElements)),
+  );
+  return duplicatedElements.map((element) => element.id);
 };
