@@ -28,3 +28,4 @@ html
 meta*.json
 .claude
 excalidraw-app/dist-electron/
+tools/wb/target/

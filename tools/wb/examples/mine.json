@@ -1,0 +1,24 @@
+{
+  "frame": { "name": "废弃矿坑 · 第一层", "w": 1600, "h": 1000 },
+  "background": "#ffffff",
+  "layout": { "mode": "grid", "cols": 3, "gap": 60, "x": 80, "y": 110 },
+  "nodes": [
+    { "name": "入口", "type": "rect", "w": 160, "h": 100, "text": "矿坑入口", "fill": "#e7f5ff" },
+    { "name": "岔路口", "type": "diamond", "w": 220, "h": 160, "text": "岔路口" },
+    { "name": "积水洞", "type": "ellipse", "w": 260, "h": 180, "text": "积水洞", "fill": "#e3fafc" },
+    { "name": "矿车轨道", "type": "rect", "w": 320, "h": 120, "text": "矿车轨道", "fill": "#f8f9fa", "dash": "dashed" },
+    { "name": "旧营地", "type": "rect", "w": 240, "h": 180, "text": "旧营地", "fill": "#fff9db", "group": "生活区" },
+    { "name": "篝火", "type": "ellipse", "w": 80, "h": 80, "text": "篝火", "fill": "#fff4e6", "group": "生活区" },
+    { "name": "守宝魔像", "type": "diamond", "w": 200, "h": 160, "text": "守宝魔像", "fill": "#fff5f5", "stroke": "#e03131" },
+    { "name": "宝箱", "type": "rect", "w": 120, "h": 80, "text": "宝箱", "fill": "#fff3bf" }
+  ],
+  "edges": [
+    { "name": "入口到岔路", "from": "入口", "to": "岔路口", "text": "下行" },
+    { "from": "岔路口", "to": "积水洞", "text": "水声", "dash": "dotted" },
+    { "from": "岔路口", "to": "矿车轨道" },
+    { "from": "矿车轨道", "to": "旧营地" },
+    { "from": "旧营地", "to": "篝火", "heads": "none" },
+    { "from": "矿车轨道", "to": "守宝魔像", "text": "警戒线", "dash": "dashed" },
+    { "from": "守宝魔像", "to": "宝箱", "heads": "both" }
+  ]
+}
