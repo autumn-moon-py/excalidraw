@@ -494,20 +494,50 @@ export const moveElementsToLayer = (
   ]);
 };
 
-/** 把一批元素包进一个新分组，返回新分组 id */
+/**
+ * 选中元素的共同祖先分组（最深的一层）。
+ * 若全部落在同一分组内，新分组应建在该分组内部（子组），否则建在最外层。
+ */
+const getCommonAncestorGroupId = (
+  elements: readonly ExcalidrawElement[],
+): string | null => {
+  if (!elements.length) {
+    return null;
+  }
+  const chains = elements.map((element) => element.groupIds);
+  const shortest = Math.min(...chains.map((chain) => chain.length));
+  let depth = 0;
+  outer: while (depth < shortest) {
+    const expected = chains[0][chains[0].length - 1 - depth];
+    for (const chain of chains) {
+      if (chain[chain.length - 1 - depth] !== expected) {
+        break outer;
+      }
+    }
+    depth++;
+  }
+  return depth > 0 ? chains[0][chains[0].length - depth] : null;
+};
+
+/**
+ * 把一批元素包进一个新分组，返回新分组 id。
+ * 同组内选中时新分组作为该组的子组，否则建在最外层。
+ */
 export const groupLayerElements = (
   app: LayerApp,
   elementIds: Iterable<string>,
 ): string => {
   const all = app.getSceneElementsIncludingDeleted();
   const target = withBoundTextElements(all, elementIds);
+  const members = all.filter((element) => target.has(element.id));
+  const ancestorGroupId = getCommonAncestorGroupId(members);
   const groupId = randomId();
   commitElements(
     app,
     all.map((element) =>
       target.has(element.id)
         ? newElementWith(element, {
-            groupIds: addToGroup(element.groupIds, groupId, null),
+            groupIds: addToGroup(element.groupIds, groupId, ancestorGroupId),
           })
         : element,
     ),

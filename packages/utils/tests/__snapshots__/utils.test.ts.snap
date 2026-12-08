@@ -45,7 +45,7 @@ exports[`exportToSvg > with default arguments 1`] = `
     "clip": true,
     "enabled": true,
     "name": true,
-    "outline": true,
+    "outline": false,
   },
   "frameToHighlight": null,
   "gridSize": null,

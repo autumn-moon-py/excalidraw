@@ -103,7 +103,7 @@ export const getDefaultAppState = (): Omit<
     },
     startBoundElement: null,
     suggestedBinding: null,
-    frameRendering: { enabled: true, clip: true, name: true, outline: true },
+    frameRendering: { enabled: true, clip: true, name: true, outline: false },
     frameToHighlight: null,
     editingFrame: null,
     elementsToHighlight: null,
