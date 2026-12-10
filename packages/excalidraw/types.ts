@@ -425,6 +425,8 @@ export interface AppState {
   groupNames: Record<string, string>;
   /** 图层面板：已折叠的图层 id（分组/画框），随白板文件保存 */
   collapsedLayerGroups: Record<string, boolean>;
+  /** 图层面板：尚无成员的空分组 id（显式创建的分组容器） */
+  emptyLayerGroups: Record<string, boolean>;
   /** group being edited when you drill down to its constituent element
     (e.g. when you double-click on a group's element) */
   editingGroupId: GroupId | null;

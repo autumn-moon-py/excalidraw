@@ -983,6 +983,12 @@ export const restoreAppState = (
       typeof nextAppState.collapsedLayerGroups === "object"
         ? nextAppState.collapsedLayerGroups
         : {},
+    // 旧图纸没有空分组记录
+    emptyLayerGroups:
+      nextAppState.emptyLayerGroups &&
+      typeof nextAppState.emptyLayerGroups === "object"
+        ? nextAppState.emptyLayerGroups
+        : {},
     editingFrame: null,
   };
 };

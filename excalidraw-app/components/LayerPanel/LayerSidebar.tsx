@@ -1,12 +1,25 @@
 import { Sidebar } from "@excalidraw/excalidraw";
-import { useExcalidrawSetAppState } from "@excalidraw/excalidraw/components/App";
+import {
+  useExcalidrawElements,
+  useExcalidrawSetAppState,
+} from "@excalidraw/excalidraw/components/App";
 import { useUIAppState } from "@excalidraw/excalidraw/context/ui-appState";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type {
+  AppState,
+  ExcalidrawImperativeAPI,
+} from "@excalidraw/excalidraw/types";
 
 import { LayerPanel } from "./LayerPanel";
+import {
+  LayerPanelHostContext,
+  pickLayerPanelAppState,
+  runLayerCommand,
+} from "./layerHost";
+
+import type { LayerPanelHost } from "./layerHost";
 
 export const LAYERS_SIDEBAR_NAME = "layers";
 export const LAYERS_TAB = "layers";
@@ -55,24 +68,73 @@ export const layersIcon = (
   </svg>
 );
 
-/** 顶部右上角入口按钮 */
-export const LayerSidebarTrigger: React.FC = () => (
-  <Sidebar.Trigger
-    name={LAYERS_SIDEBAR_NAME}
-    tab={LAYERS_TAB}
-    title="图层"
-    icon={layersIcon}
-  />
-);
+/** 顶部右上角入口按钮；面板已分离时点击只聚焦独立窗口 */
+export const LayerSidebarTrigger: React.FC = () => {
+  const [detached, setDetached] = useState(false);
 
-/** 图层面板侧栏：记忆停靠/宽度/打开状态，支持拖拽调整宽度 */
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api) {
+      return;
+    }
+    let cancelled = false;
+    api.isLayerWindowDetached().then((value) => {
+      if (!cancelled) {
+        setDetached(value);
+      }
+    });
+    const offOpened = api.onLayerWindowOpened(() => setDetached(true));
+    const offClosed = api.onLayerWindowClosed(() => setDetached(false));
+    return () => {
+      cancelled = true;
+      offOpened();
+      offClosed();
+    };
+  }, []);
+
+  if (detached) {
+    return (
+      <label
+        title="图层（已分离到独立窗口）"
+        className="sidebar-trigger__label-element"
+      >
+        <input
+          type="checkbox"
+          className="ToolIcon_type_checkbox"
+          checked={false}
+          aria-label="图层（已分离到独立窗口）"
+          onChange={() => {
+            void window.electronAPI?.focusLayerWindow();
+          }}
+        />
+        <div className="sidebar-trigger">{layersIcon}</div>
+      </label>
+    );
+  }
+
+  return (
+    <Sidebar.Trigger
+      name={LAYERS_SIDEBAR_NAME}
+      tab={LAYERS_TAB}
+      title="图层"
+      icon={layersIcon}
+    />
+  );
+};
+
+/** 图层面板侧栏：记忆停靠/宽度/打开状态，支持拖拽调整宽度与分离为独立窗口 */
 export const LayerSidebar: React.FC<{
   excalidrawAPI: ExcalidrawImperativeAPI | null;
 }> = ({ excalidrawAPI }) => {
   const appState = useUIAppState();
-  const setAppState = useExcalidrawSetAppState();
+  const elements = useExcalidrawElements();
+  const setExcalidrawAppState = useExcalidrawSetAppState();
   const [docked, setDocked] = useState(() => readFlag(DOCKED_STORAGE_KEY));
   const [width, setWidth] = useState<number | null>(readStoredWidth);
+  // 面板是否已分离到独立窗口（此时主窗口不再显示侧栏）
+  const [detached, setDetached] = useState(false);
+  // 分离前侧栏是打开的，关闭独立窗口后要恢复
+  const reopenAfterDetachRef = useRef(false);
   const sidebarRef = useRef<HTMLDivElement>(null);
   const restoredOpenRef = useRef(false);
 
@@ -97,11 +159,11 @@ export const LayerSidebar: React.FC<{
     }
     restoredOpenRef.current = true;
     if (readFlag(OPEN_STORAGE_KEY) && !appState.openSidebar) {
-      setAppState({
+      setExcalidrawAppState({
         openSidebar: { name: LAYERS_SIDEBAR_NAME, tab: LAYERS_TAB },
       });
     }
-  }, [excalidrawAPI, appState.openSidebar, setAppState]);
+  }, [excalidrawAPI, appState.openSidebar, setExcalidrawAppState]);
 
   // 注意：必须等恢复逻辑跑过一次再写回，否则启动时会把上次的 "1" 覆盖成 "0"
   useEffect(() => {
@@ -113,6 +175,72 @@ export const LayerSidebar: React.FC<{
       appState.openSidebar?.name === LAYERS_SIDEBAR_NAME,
     );
   }, [appState.openSidebar, excalidrawAPI]);
+
+  // 同步独立窗口状态；关闭独立窗口后按需恢复侧栏
+  useEffect(() => {
+    const api = window.electronAPI;
+    if (!api) {
+      return;
+    }
+    let cancelled = false;
+    api.isLayerWindowDetached().then((value) => {
+      if (!cancelled) {
+        setDetached(value);
+      }
+    });
+    const offOpened = api.onLayerWindowOpened(() => setDetached(true));
+    const offClosed = api.onLayerWindowClosed(() => {
+      setDetached(false);
+      if (reopenAfterDetachRef.current) {
+        reopenAfterDetachRef.current = false;
+        setExcalidrawAppState({
+          openSidebar: { name: LAYERS_SIDEBAR_NAME, tab: LAYERS_TAB },
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+      offOpened();
+      offClosed();
+    };
+  }, [setExcalidrawAppState]);
+
+  // 内嵌形态的宿主：直接操作白板窗口里的 excalidrawAPI
+  const host = useMemo<LayerPanelHost>(() => {
+    const api = excalidrawAPI;
+    return {
+      elements,
+      appState: pickLayerPanelAppState(appState),
+      setAppState: (patch) => {
+        if (typeof patch === "function") {
+          setExcalidrawAppState((prev) => patch(prev) as AppState);
+        } else {
+          setExcalidrawAppState(patch as AppState);
+        }
+      },
+      toast: (message) => api?.setToast({ message }),
+      scrollToContent: (id) => {
+        api?.scrollToContent(id, { fitToContent: false, animate: true });
+      },
+      command: async (command) => (api ? runLayerCommand(api, command) : {}),
+    };
+  }, [elements, appState, setExcalidrawAppState, excalidrawAPI]);
+
+  const detachToWindow = () => {
+    const api = window.electronAPI;
+    if (!api) {
+      return;
+    }
+    reopenAfterDetachRef.current =
+      appState.openSidebar?.name === LAYERS_SIDEBAR_NAME;
+    void api.detachLayerWindow().then((result) => {
+      if (!result.ok) {
+        return;
+      }
+      setDetached(true);
+      setExcalidrawAppState({ openSidebar: null });
+    });
+  };
 
   const startResize = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -156,7 +284,23 @@ export const LayerSidebar: React.FC<{
         aria-hidden="true"
       />
       <Sidebar.Header />
-      {excalidrawAPI ? <LayerPanel excalidrawAPI={excalidrawAPI} /> : null}
+      {excalidrawAPI ? (
+        <LayerPanelHostContext.Provider value={host}>
+          <LayerPanel
+            toolbar={
+              window.electronAPI && !detached ? (
+                <button
+                  type="button"
+                  onClick={detachToWindow}
+                  title="把图层面板分离到独立窗口"
+                >
+                  独立窗口
+                </button>
+              ) : null
+            }
+          />
+        </LayerPanelHostContext.Provider>
+      ) : null}
     </Sidebar>
   );
 };

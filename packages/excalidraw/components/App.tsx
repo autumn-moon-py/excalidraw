@@ -384,6 +384,11 @@ import {
   Hyperlink,
 } from "../components/hyperlink/Hyperlink";
 
+import {
+  showImageLayerNameTooltip,
+  hideImageLayerNameTooltip,
+} from "../components/ImageLayerNameTooltip";
+
 import { Fonts } from "../fonts";
 import { editorJotaiStore, type WritableAtom } from "../editor-jotai";
 import { ImageSceneDataError } from "../errors";
@@ -2114,7 +2119,10 @@ class App extends React.Component<AppProps, AppState> {
           this.props.handleKeyboardGlobally ? undefined : this.onKeyDown
         }
         onPointerEnter={this.toggleOverscrollBehavior}
-        onPointerLeave={this.toggleOverscrollBehavior}
+        onPointerLeave={(event) => {
+          this.toggleOverscrollBehavior(event);
+          hideImageLayerNameTooltip();
+        }}
       >
         <AppContext.Provider value={this}>
           <AppPropsContext.Provider value={this.props}>
@@ -2351,6 +2359,7 @@ class App extends React.Component<AppProps, AppState> {
                           handleCanvasRef={this.handleInteractiveCanvasRef}
                           onContextMenu={this.handleCanvasContextMenu}
                           onPointerMove={this.handleCanvasPointerMove}
+                          onPointerLeave={this.handleCanvasPointerLeave}
                           onPointerUp={this.handleCanvasPointerUp}
                           onPointerCancel={this.removePointer}
                           onTouchMove={this.handleTouchMove}
@@ -6389,6 +6398,10 @@ class App extends React.Component<AppProps, AppState> {
     return frames.length ? frames[frames.length - 1] : null;
   };
 
+  private handleCanvasPointerLeave = () => {
+    hideImageLayerNameTooltip();
+  };
+
   private handleCanvasPointerMove = (
     event: React.PointerEvent<HTMLCanvasElement>,
   ) => {
@@ -6461,6 +6474,7 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     if (isPanning || isDraggingScrollBar) {
+      hideImageLayerNameTooltip();
       return;
     }
 
@@ -6796,6 +6810,7 @@ class App extends React.Component<AppProps, AppState> {
         this.state.activeTool.type !== "text" &&
         this.state.activeTool.type !== "eraser")
     ) {
+      hideImageLayerNameTooltip();
       return;
     }
 
@@ -6849,6 +6864,7 @@ class App extends React.Component<AppProps, AppState> {
             this.interactiveCanvas,
             getCursorForResizingElement(elementWithTransformHandleType),
           );
+          hideImageLayerNameTooltip();
           return;
         }
       }
@@ -6872,11 +6888,13 @@ class App extends React.Component<AppProps, AppState> {
             transformHandleType,
           }),
         );
+        hideImageLayerNameTooltip();
         return;
       }
     }
 
     if (isEraserActive(this.state)) {
+      hideImageLayerNameTooltip();
       return;
     }
 
@@ -6907,6 +6925,26 @@ class App extends React.Component<AppProps, AppState> {
         scenePointer,
         hitElementMightBeLocked,
       );
+    }
+
+    if (
+      hitElement &&
+      isImageElement(hitElement) &&
+      hitElement.layerName &&
+      !this.hitLinkElement &&
+      !this.state.selectedElementsAreBeingDragged &&
+      !this.state.resizingElement &&
+      !this.state.croppingElementId &&
+      !isLaserTool &&
+      event.pointerType !== "touch"
+    ) {
+      showImageLayerNameTooltip(
+        hitElement,
+        this.state,
+        this.scene.getNonDeletedElementsMap(),
+      );
+    } else {
+      hideImageLayerNameTooltip();
     }
 
     if (
@@ -11538,7 +11576,12 @@ class App extends React.Component<AppProps, AppState> {
     const gridPadding = 50 / this.state.zoom.value;
     // Create, position, and insert placeholders
     const placeholders = positionElementsOnGrid(
-      imageFiles.map(() => this.newImagePlaceholder({ sceneX, sceneY })),
+      imageFiles.map((imageFile) => {
+        const fileName = imageFile.name.trim();
+        return newElementWith(this.newImagePlaceholder({ sceneX, sceneY }), {
+          layerName: fileName.replace(/\.[^.]+$/, "") || fileName || undefined,
+        });
+      }),
       sceneX,
       sceneY,
       gridPadding,

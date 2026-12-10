@@ -80,6 +80,7 @@ import {
   LAYERS_SIDEBAR_NAME,
   LAYERS_TAB,
 } from "./components/LayerPanel/LayerSidebar";
+import { LayerWindowBridge } from "./LayerWindowBridge";
 
 import "./index.scss";
 
@@ -368,6 +369,21 @@ const ExcalidrawWrapper = () => {
       }
       event.preventDefault();
       event.stopPropagation();
+      // 面板已分离到独立窗口时，Ctrl+L 只把焦点切过去，避免主窗口再开一份
+      const bridge = window.electronAPI;
+      if (bridge) {
+        void bridge.isLayerWindowDetached().then((detached) => {
+          if (detached) {
+            void bridge.focusLayerWindow();
+            return;
+          }
+          excalidrawAPI?.toggleSidebar({
+            name: LAYERS_SIDEBAR_NAME,
+            tab: LAYERS_TAB,
+          });
+        });
+        return;
+      }
       excalidrawAPI?.toggleSidebar({
         name: LAYERS_SIDEBAR_NAME,
         tab: LAYERS_TAB,
@@ -484,6 +500,7 @@ const ExcalidrawWrapper = () => {
       >
         <AppMainMenu />
         <AppWelcomeScreen />
+        <LayerWindowBridge excalidrawAPI={excalidrawAPI ?? null} />
         <LayerSidebar excalidrawAPI={excalidrawAPI ?? null} />
         <OverwriteConfirmDialog>
           <OverwriteConfirmDialog.Actions.ExportToImage />

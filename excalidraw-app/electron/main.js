@@ -22,6 +22,150 @@ const launchFiles = new Map();
 /** 最近获得焦点的窗口，供无文件参数时聚焦 */
 let lastFocusedWindow = null;
 
+/** 白板窗口 webContents id -> 独立图层窗口 */
+const layerWindows = new Map();
+/** 图层窗口 webContents id -> 白板窗口 webContents id */
+const layerWindowOwners = new Map();
+/** 等待白板窗口返回结果的图层命令 */
+const pendingLayerCommands = new Map();
+let layerCommandSeq = 0;
+let layerBoundsTimer = null;
+
+const getIndexPath = () => path.join(__dirname, "..", "build", "index.html");
+
+const findOwnerWindow = (webContentsId) => {
+  for (const win of windows) {
+    if (!win.isDestroyed() && win.webContents.id === webContentsId) {
+      return win;
+    }
+  }
+  return null;
+};
+
+const LAYER_WINDOW_DEFAULT_WIDTH = 340;
+/** 默认高度：列表正好展开到“厨房”这类中期图层的位置 */
+const LAYER_WINDOW_DEFAULT_HEIGHT = 500;
+/** 窗口位置文件版本；升级默认尺寸时递增，旧尺寸作废但保留位置 */
+const LAYER_BOUNDS_VERSION = 2;
+
+const getLayerBoundsFile = () =>
+  path.join(app.getPath("userData"), "layer-window-bounds.json");
+
+const loadLayerBounds = () => {
+  try {
+    const data = JSON.parse(fs.readFileSync(getLayerBoundsFile(), "utf-8"));
+    if (!data) {
+      return null;
+    }
+    if (data.version === LAYER_BOUNDS_VERSION) {
+      if (Number.isFinite(data.width) && Number.isFinite(data.height)) {
+        return data;
+      }
+      return null;
+    }
+    // 旧版本只沿用位置，尺寸用新的默认值
+    if (Number.isFinite(data.x) && Number.isFinite(data.y)) {
+      return { x: data.x, y: data.y };
+    }
+  } catch {
+    // 首次运行或文件损坏，用默认尺寸
+  }
+  return null;
+};
+
+const saveLayerBounds = (win) => {
+  if (win.isDestroyed()) {
+    return;
+  }
+  try {
+    fs.writeFileSync(
+      getLayerBoundsFile(),
+      JSON.stringify({ version: LAYER_BOUNDS_VERSION, ...win.getBounds() }),
+    );
+  } catch {
+    // 忽略写入失败
+  }
+};
+
+const scheduleSaveLayerBounds = (win) => {
+  if (layerBoundsTimer) {
+    clearTimeout(layerBoundsTimer);
+  }
+  layerBoundsTimer = setTimeout(() => {
+    layerBoundsTimer = null;
+    saveLayerBounds(win);
+  }, 400);
+};
+
+/** 为白板窗口打开（或聚焦）独立图层窗口 */
+const createLayerWindow = (ownerWin) => {
+  const ownerId = ownerWin.webContents.id;
+  const existing = layerWindows.get(ownerId);
+  if (existing && !existing.isDestroyed()) {
+    if (existing.isMinimized()) {
+      existing.restore();
+    }
+    existing.focus();
+    return existing;
+  }
+
+  const bounds = loadLayerBounds();
+  const win = new BrowserWindow({
+    width: bounds?.width ?? LAYER_WINDOW_DEFAULT_WIDTH,
+    height: bounds?.height ?? LAYER_WINDOW_DEFAULT_HEIGHT,
+    ...(Number.isFinite(bounds?.x) && Number.isFinite(bounds?.y)
+      ? { x: bounds.x, y: bounds.y }
+      : {}),
+    minWidth: 240,
+    minHeight: 280,
+    show: false,
+    title: "图层",
+    // 图层窗口常驻在其他窗口之上，方便对照画布操作
+    alwaysOnTop: true,
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, "preload.js"),
+    },
+  });
+  // 去掉 Windows 默认的 File/Edit/View 菜单栏
+  win.removeMenu();
+
+  const layerWebContentsId = win.webContents.id;
+  layerWindows.set(ownerId, win);
+  layerWindowOwners.set(layerWebContentsId, ownerId);
+
+  win.once("ready-to-show", () => win.show());
+  win.on("resize", () => scheduleSaveLayerBounds(win));
+  win.on("move", () => scheduleSaveLayerBounds(win));
+  win.on("close", () => saveLayerBounds(win));
+
+  win.on("closed", () => {
+    layerWindows.delete(ownerId);
+    layerWindowOwners.delete(layerWebContentsId);
+    const owner = findOwnerWindow(ownerId);
+    if (owner) {
+      owner.webContents.send("excalidraw:layer-detached-closed");
+    }
+  });
+
+  const devServerUrl = process.env.ELECTRON_DEV_SERVER_URL;
+  if (devServerUrl) {
+    const url = new URL(devServerUrl);
+    url.searchParams.set("layerWindow", "1");
+    url.searchParams.set("layerHost", String(ownerId));
+    win.loadURL(url.toString());
+  } else {
+    win.loadFile(getIndexPath(), {
+      query: { layerWindow: "1", layerHost: String(ownerId) },
+    });
+  }
+
+  ownerWin.webContents.send("excalidraw:layer-detached-opened");
+  return win;
+};
+
 const isExcalidrawFile = (filePath) => {
   if (!filePath || typeof filePath !== "string" || filePath.startsWith("-")) {
     return false;
@@ -96,7 +240,8 @@ const startDiceOutputServer = () => {
     if (request.method === "POST" && request.url === "/dice-output/message") {
       try {
         const payload = await readJsonBody(request);
-        const text = typeof payload.text === "string" ? payload.text.trim() : "";
+        const text =
+          typeof payload.text === "string" ? payload.text.trim() : "";
         if (!text) {
           return respond(400, { ok: false, error: "empty text" });
         }
@@ -153,8 +298,7 @@ const createWindow = (filePath = null) => {
   if (devServerUrl) {
     win.loadURL(devServerUrl);
   } else {
-    const indexPath = path.join(__dirname, "..", "build", "index.html");
-    win.loadFile(indexPath);
+    win.loadFile(getIndexPath());
   }
 
   win.on("focus", () => {
@@ -166,6 +310,11 @@ const createWindow = (filePath = null) => {
     windows.delete(win);
     if (lastFocusedWindow === win) {
       lastFocusedWindow = null;
+    }
+    // 白板窗口关闭后，其独立图层窗口一起关闭
+    const layerWin = layerWindows.get(webContentsId);
+    if (layerWin && !layerWin.isDestroyed()) {
+      layerWin.destroy();
     }
   });
 
@@ -241,6 +390,105 @@ const registerIpcHandlers = () => {
     diceOutputMessages = [];
     sendDiceOutput();
     return { ok: true };
+  });
+
+  // ---- 独立图层窗口 ----
+  ipcMain.handle("excalidraw:layer-detach", (event) => {
+    const ownerWin = BrowserWindow.fromWebContents(event.sender);
+    if (!ownerWin) {
+      return { ok: false };
+    }
+    createLayerWindow(ownerWin);
+    return { ok: true };
+  });
+
+  ipcMain.handle("excalidraw:layer-is-open", (event) => {
+    const win = layerWindows.get(event.sender.id);
+    return !!win && !win.isDestroyed();
+  });
+
+  ipcMain.handle("excalidraw:layer-focus", (event) => {
+    const win = layerWindows.get(event.sender.id);
+    if (!win || win.isDestroyed()) {
+      return false;
+    }
+    if (win.isMinimized()) {
+      win.restore();
+    }
+    win.focus();
+    return true;
+  });
+
+  ipcMain.handle("excalidraw:layer-close", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) {
+      win.close();
+    }
+    return { ok: true };
+  });
+
+  // 白板窗口推送快照给图层窗口
+  ipcMain.on("excalidraw:layer-state-push", (event, snapshot) => {
+    const win = layerWindows.get(event.sender.id);
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("excalidraw:layer-state", snapshot);
+    }
+  });
+
+  // 图层窗口加载完成后索要快照，转给对应白板窗口
+  ipcMain.on("excalidraw:layer-state-request", (event) => {
+    const owner = findOwnerWindow(layerWindowOwners.get(event.sender.id));
+    if (owner) {
+      owner.webContents.send("excalidraw:layer-state-request");
+    }
+  });
+
+  ipcMain.on("excalidraw:layer-appstate", (event, patch) => {
+    const owner = findOwnerWindow(layerWindowOwners.get(event.sender.id));
+    if (owner) {
+      owner.webContents.send("excalidraw:layer-appstate", patch);
+    }
+  });
+
+  ipcMain.on("excalidraw:layer-scroll", (event, elementId) => {
+    const owner = findOwnerWindow(layerWindowOwners.get(event.sender.id));
+    if (owner) {
+      owner.webContents.send("excalidraw:layer-scroll", elementId);
+    }
+  });
+
+  // 图层窗口发起操作，转发给白板窗口执行并等待结果
+  ipcMain.handle("excalidraw:layer-command", (event, command) => {
+    const owner = findOwnerWindow(layerWindowOwners.get(event.sender.id));
+    if (!owner) {
+      return Promise.reject(new Error("白板窗口已关闭"));
+    }
+    const requestId = ++layerCommandSeq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingLayerCommands.delete(requestId);
+        reject(new Error("图层操作超时"));
+      }, 5000);
+      pendingLayerCommands.set(requestId, { resolve, reject, timer });
+      owner.webContents.send("excalidraw:layer-command-request", {
+        requestId,
+        command,
+      });
+    });
+  });
+
+  ipcMain.on("excalidraw:layer-command-result", (_event, payload) => {
+    const pending = payload && pendingLayerCommands.get(payload.requestId);
+    if (!pending) {
+      return;
+    }
+    pendingLayerCommands.delete(payload.requestId);
+    clearTimeout(pending.timer);
+    if (payload.error) {
+      pending.reject(new Error(payload.error));
+    } else {
+      pending.resolve(payload.result ?? {});
+    }
   });
 };
 

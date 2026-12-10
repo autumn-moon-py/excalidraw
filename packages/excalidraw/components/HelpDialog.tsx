@@ -94,6 +94,7 @@ const LAYER_ACTION_ENTRIES: Entry[] = [
   { label: "删除图层", keys: ["Delete"] },
   { label: "调整层级 / 移入组", value: "拖动图层行" },
   { label: "移出分组", value: "拖到列表底部空白处" },
+  { label: "分离为独立窗口", value: "面板顶部「独立窗口」" },
 ];
 
 const VIEW_ENTRIES: Entry[] = [

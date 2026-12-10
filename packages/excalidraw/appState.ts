@@ -94,6 +94,7 @@ export const getDefaultAppState = (): Omit<
     selectedGroupIds: {},
     groupNames: {},
     collapsedLayerGroups: {},
+    emptyLayerGroups: {},
     selectedElementsAreBeingDragged: false,
     selectionElement: null,
     shouldCacheIgnoreZoom: false,
@@ -228,6 +229,8 @@ const APP_STATE_STORAGE_CONF = (<
   // 分组名称属于场景数据，需随文件导出
   groupNames: { browser: true, export: true, server: false },
   collapsedLayerGroups: { browser: true, export: true, server: false },
+  // 空分组（显式创建的分组容器）同样属于场景数据
+  emptyLayerGroups: { browser: true, export: true, server: false },
   selectedElementsAreBeingDragged: {
     browser: false,
     export: false,

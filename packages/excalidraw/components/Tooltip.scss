@@ -29,6 +29,37 @@
   }
 }
 
+// 画布上悬浮图片时显示图层名（独立于按钮 Tooltip，避免共用单例节点）
+.excalidraw-image-layer-name {
+  --ui-font: Assistant, system-ui, BlinkMacSystemFont, -apple-system, Segoe UI,
+    Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--ui-font);
+  position: fixed;
+  z-index: var(--zIndex-popup);
+
+  max-width: 20rem;
+  padding: 4px 8px;
+  border-radius: 6px;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+
+  background: #000;
+
+  line-height: 1.5;
+  font-size: 12px;
+  font-weight: 500;
+  color: #fff;
+
+  display: none;
+
+  &.excalidraw-image-layer-name--visible {
+    display: block;
+  }
+}
+
 // wraps the element we want to apply the tooltip to
 .excalidraw-tooltip-wrapper {
   display: flex;

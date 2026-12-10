@@ -57,6 +57,10 @@ type InteractiveCanvasProps = {
     DOMAttributes<HTMLCanvasElement>["onPointerMove"],
     undefined
   >;
+  onPointerLeave?: Exclude<
+    DOMAttributes<HTMLCanvasElement>["onPointerLeave"],
+    undefined
+  >;
   onPointerUp: Exclude<
     DOMAttributes<HTMLCanvasElement>["onPointerUp"],
     undefined
@@ -213,6 +217,7 @@ const InteractiveCanvas = (props: InteractiveCanvasProps) => {
       ref={props.handleCanvasRef}
       onContextMenu={props.onContextMenu}
       onPointerMove={props.onPointerMove}
+      onPointerLeave={props.onPointerLeave}
       onPointerUp={props.onPointerUp}
       onPointerCancel={props.onPointerCancel}
       onTouchMove={props.onTouchMove}

@@ -1,0 +1,6 @@
+name: trpg_map_gen
+description: 跑团地图生成脚手架，输出 wb 场景 JSON 与 PNG 预览。
+publish_to: none
+
+environment:
+  sdk: ">=2.17.0 <4.0.0"

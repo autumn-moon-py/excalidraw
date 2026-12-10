@@ -1,30 +1,11 @@
-import {
-  useExcalidrawElements,
-  useExcalidrawSetAppState,
-} from "@excalidraw/excalidraw/components/App";
-import { useUIAppState } from "@excalidraw/excalidraw/context/ui-appState";
-
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
-import type { ExcalidrawElement } from "@excalidraw/element/types";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { randomId } from "@excalidraw/common";
 
-import {
-  buildLayerTree,
-  deleteElements,
-  duplicateLayerElements,
-  groupLayerElements,
-  moveElements,
-  moveElementsToFrame,
-  moveElementsToLayer,
-  removeElementsFromGroup,
-  renameElement,
-  setAllElementsHidden,
-  setElementsHidden,
-  setElementsLocked,
-  setOtherElementsHidden,
-  ungroupLayer,
-} from "./layers";
+import type { ExcalidrawElement } from "@excalidraw/element/types";
+
+import { useLayerPanelHost } from "./layerHost";
+import { buildLayerTree } from "./layers";
 
 import "./LayerPanel.scss";
 
@@ -204,11 +185,11 @@ type EyeMenuState = {
 type VisibleRow = { node: LayerNode; depth: number };
 
 export const LayerPanel: React.FC<{
-  excalidrawAPI: ExcalidrawImperativeAPI;
-}> = ({ excalidrawAPI }) => {
-  const elements = useExcalidrawElements();
-  const appState = useUIAppState();
-  const setAppState = useExcalidrawSetAppState();
+  /** 筛选栏右侧的额外按钮（独立窗口/收回） */
+  toolbar?: React.ReactNode;
+}> = ({ toolbar }) => {
+  const host = useLayerPanelHost();
+  const { elements, appState, setAppState } = host;
 
   // 折叠状态随白板文件保存在 appState.collapsedLayerGroups
   const collapsed = useMemo(
@@ -245,8 +226,9 @@ export const LayerPanel: React.FC<{
     [elements],
   );
   const tree = useMemo(
-    () => buildLayerTree(elements, appState.groupNames),
-    [elements, appState.groupNames],
+    () =>
+      buildLayerTree(elements, appState.groupNames, appState.emptyLayerGroups),
+    [elements, appState.groupNames, appState.emptyLayerGroups],
   );
   const nodeById = useMemo(() => {
     const map = new Map<string, LayerNode>();
@@ -317,6 +299,10 @@ export const LayerPanel: React.FC<{
 
   // 只在“最外层被整体选中”的行上显示高亮，避免选中子层时父级一片亮
   const isSelected = (node: LayerNode) => {
+    // 空分组没有元素，直接按分组选中状态高亮
+    if (node.kind === "group" && node.elementIds.length === 0) {
+      return !!appState.selectedGroupIds[node.id];
+    }
     // 画框这类“选中容器本身”的情况也要高亮
     if (!isFullySelected(node) && !appState.selectedElementIds[node.id]) {
       return false;
@@ -341,7 +327,7 @@ export const LayerPanel: React.FC<{
     return element ? TYPE_BADGES[element.type] ?? "元" : "元";
   };
 
-  const toast = (message: string) => excalidrawAPI.setToast({ message });
+  const toast = host.toast;
 
   const applySelection = (nodes: LayerNode[], mode: "replace" | "add") => {
     const selectedElementIds: Record<string, true> =
@@ -375,10 +361,7 @@ export const LayerPanel: React.FC<{
 
   // 把画布视图中心移到该图层（保持当前缩放）
   const centerOnNode = (node: LayerNode) => {
-    excalidrawAPI.scrollToContent(node.id, {
-      fitToContent: false,
-      animate: true,
-    });
+    host.scrollToContent(node.id);
   };
 
   const handleSelect = (node: LayerNode, event: React.MouseEvent) => {
@@ -454,11 +437,21 @@ export const LayerPanel: React.FC<{
   };
 
   // 可见性 / 锁定
-  const toggleHidden = (node: LayerNode) =>
-    setElementsHidden(excalidrawAPI, node.elementIds, !node.hidden);
+  const toggleHidden = (node: LayerNode) => {
+    void host.command({
+      type: "set-hidden",
+      ids: node.elementIds,
+      hidden: !node.hidden,
+    });
+  };
 
-  const toggleLocked = (node: LayerNode) =>
-    setElementsLocked(excalidrawAPI, node.elementIds, !node.locked);
+  const toggleLocked = (node: LayerNode) => {
+    void host.command({
+      type: "set-locked",
+      ids: node.elementIds,
+      locked: !node.locked,
+    });
+  };
 
   // F2：对当前选中图层进入重命名编辑态
   useEffect(() => {
@@ -501,7 +494,7 @@ export const LayerPanel: React.FC<{
   // 分组名称存在 appState.groupNames（随文件导出），其余元素写在自身字段上
   const commitRename = (node: LayerNode, value: string) => {
     if (node.kind !== "group") {
-      renameElement(excalidrawAPI, node.id, value);
+      void host.command({ type: "rename", id: node.id, name: value });
       return;
     }
     const trimmed = value.trim();
@@ -515,6 +508,15 @@ export const LayerPanel: React.FC<{
   };
 
   const handleDelete = (node: LayerNode) => {
+    // 空分组没有元素，删掉分组记录即可
+    if (node.kind === "group" && node.elementIds.length === 0) {
+      const groupNames = { ...appState.groupNames };
+      delete groupNames[node.id];
+      const emptyLayerGroups = { ...appState.emptyLayerGroups };
+      delete emptyLayerGroups[node.id];
+      setAppState({ groupNames, emptyLayerGroups, selectedGroupIds: {} });
+      return;
+    }
     const lockedCount = node.elementIds.filter(
       (id) => elementById.get(id)?.locked,
     ).length;
@@ -525,7 +527,7 @@ export const LayerPanel: React.FC<{
       toast("图层已锁定，无法删除");
       return;
     }
-    deleteElements(excalidrawAPI, deletable);
+    void host.command({ type: "delete", ids: deletable });
     setAppState({ selectedElementIds: {}, selectedGroupIds: {} });
     if (lockedCount) {
       toast(`已跳过 ${lockedCount} 个锁定元素`);
@@ -578,12 +580,12 @@ export const LayerPanel: React.FC<{
     if (!target || target.id === node.id) {
       return;
     }
-    moveElements(
-      excalidrawAPI,
-      node.elementIds,
-      anchorOf(target, position),
+    void host.command({
+      type: "move",
+      ids: node.elementIds,
+      anchorId: anchorOf(target, position),
       position,
-    );
+    });
   };
 
   // 目标行对应的“落点归属”
@@ -675,7 +677,8 @@ export const LayerPanel: React.FC<{
     clientY: number,
     rect: DOMRect,
   ): DropPosition => {
-    if (node.children.length > 0) {
+    // 空分组也要能接收“放入内部”
+    if (node.children.length > 0 || node.kind === "group") {
       const ratio = (clientY - rect.top) / rect.height;
       if (ratio < 0.28) {
         return "above";
@@ -752,9 +755,13 @@ export const LayerPanel: React.FC<{
     if (!ids.length) {
       return;
     }
-    moveElementsToLayer(excalidrawAPI, ids, {
-      ...destinationFor(target, position),
-      preserveGroupIds: preserveGroupIdsRef.current,
+    void host.command({
+      type: "move-to-layer",
+      ids,
+      target: {
+        ...destinationFor(target, position),
+        preserveGroupIds: preserveGroupIdsRef.current,
+      },
     });
     preserveGroupIdsRef.current = [];
     setAppState({
@@ -774,11 +781,15 @@ export const LayerPanel: React.FC<{
       preserveGroupIdsRef.current = [];
       return;
     }
-    moveElementsToLayer(excalidrawAPI, ids, {
-      groupChain: [],
-      frameId: null,
-      preserveGroupIds: preserveGroupIdsRef.current,
-      anchor: null,
+    void host.command({
+      type: "move-to-layer",
+      ids,
+      target: {
+        groupChain: [],
+        frameId: null,
+        preserveGroupIds: preserveGroupIdsRef.current,
+        anchor: null,
+      },
     });
     preserveGroupIdsRef.current = [];
   };
@@ -790,8 +801,11 @@ export const LayerPanel: React.FC<{
     [tree],
   );
 
-  const handleDuplicate = (node: LayerNode) => {
-    const newIds = duplicateLayerElements(excalidrawAPI, node.elementIds);
+  const handleDuplicate = async (node: LayerNode) => {
+    const { newIds = [] } = await host.command({
+      type: "duplicate",
+      ids: node.elementIds,
+    });
     if (!newIds.length) {
       return;
     }
@@ -801,7 +815,7 @@ export const LayerPanel: React.FC<{
     });
   };
 
-  const handleDuplicateSelection = () => {
+  const handleDuplicateSelection = async () => {
     const ids = Object.keys(appState.selectedElementIds).filter(
       (id) => !elementById.get(id)?.isDeleted,
     );
@@ -809,7 +823,7 @@ export const LayerPanel: React.FC<{
       toast("先选中要复制的图层");
       return;
     }
-    const newIds = duplicateLayerElements(excalidrawAPI, ids);
+    const { newIds = [] } = await host.command({ type: "duplicate", ids });
     if (!newIds.length) {
       return;
     }
@@ -819,23 +833,37 @@ export const LayerPanel: React.FC<{
     });
   };
 
-  const handleGroup = () => {
+  const handleGroup = async () => {
+    if (selectedCount === 0) {
+      // 未选中任何图层：创建一个空分组容器，之后可把图层拖进去
+      const groupId = randomId();
+      setAppState((prev) => ({
+        groupNames: { ...prev.groupNames, [groupId]: "新建分组" },
+        emptyLayerGroups: { ...prev.emptyLayerGroups, [groupId]: true },
+      }));
+      setEditingId(groupId);
+      return;
+    }
     if (selectedCount < 2) {
       toast("至少选中两个元素才能编组");
       return;
     }
-    const groupId = groupLayerElements(
-      excalidrawAPI,
-      Object.keys(appState.selectedElementIds),
-    );
-    setAppState({ selectedGroupIds: { [groupId]: true } });
+    const { groupId } = await host.command({
+      type: "group",
+      ids: Object.keys(appState.selectedElementIds),
+    });
+    if (groupId) {
+      setAppState({ selectedGroupIds: { [groupId]: true } });
+    }
   };
 
   const handleUngroup = (node: LayerNode) => {
-    ungroupLayer(excalidrawAPI, node.id);
+    void host.command({ type: "ungroup", groupId: node.id });
     const groupNames = { ...appState.groupNames };
     delete groupNames[node.id];
-    setAppState({ groupNames, selectedGroupIds: {} });
+    const emptyLayerGroups = { ...appState.emptyLayerGroups };
+    delete emptyLayerGroups[node.id];
+    setAppState({ groupNames, emptyLayerGroups, selectedGroupIds: {} });
   };
 
   const handleRemoveFromGroup = (node: LayerNode) => {
@@ -843,7 +871,11 @@ export const LayerPanel: React.FC<{
     if (!parent || parent.kind !== "group") {
       return;
     }
-    removeElementsFromGroup(excalidrawAPI, node.elementIds, parent.id);
+    void host.command({
+      type: "remove-from-group",
+      ids: node.elementIds,
+      groupId: parent.id,
+    });
   };
 
   // 滚动：窗口化 + 记忆 + 键盘定位
@@ -946,7 +978,7 @@ export const LayerPanel: React.FC<{
       !event.shiftKey &&
       event.key.toLowerCase() === "j"
     ) {
-      handleDuplicateSelection();
+      void handleDuplicateSelection();
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -1282,7 +1314,10 @@ export const LayerPanel: React.FC<{
           onClick={(event) => {
             event.stopPropagation();
             if (event.altKey) {
-              setOtherElementsHidden(excalidrawAPI, node.elementIds);
+              void host.command({
+                type: "solo-hidden",
+                ids: node.elementIds,
+              });
               return;
             }
             toggleHidden(node);
@@ -1379,6 +1414,7 @@ export const LayerPanel: React.FC<{
             清除
           </button>
         ) : null}
+        {toolbar ? <div className="layer-panel__toolbar">{toolbar}</div> : null}
       </div>
 
       <div
@@ -1450,9 +1486,8 @@ export const LayerPanel: React.FC<{
       <div className="layer-panel__actions">
         <button
           type="button"
-          disabled={selectedCount < 2}
           onClick={handleGroup}
-          title="用选中元素新建分组（Ctrl+G）"
+          title="用选中元素新建分组；未选中时创建空分组（Ctrl+G）"
         >
           新建组
         </button>
@@ -1492,11 +1527,11 @@ export const LayerPanel: React.FC<{
                       key={frame.id}
                       type="button"
                       onClick={() => {
-                        moveElementsToFrame(
-                          excalidrawAPI,
-                          menu.node.elementIds,
-                          frame.id,
-                        );
+                        void host.command({
+                          type: "move-to-frame",
+                          ids: menu.node.elementIds,
+                          frameId: frame.id,
+                        });
                         setMenu(null);
                       }}
                     >
@@ -1519,7 +1554,7 @@ export const LayerPanel: React.FC<{
                 <button
                   type="button"
                   onClick={() => {
-                    handleDuplicate(menu.node);
+                    void handleDuplicate(menu.node);
                     setMenu(null);
                   }}
                 >
@@ -1527,9 +1562,9 @@ export const LayerPanel: React.FC<{
                 </button>
                 <button
                   type="button"
-                  disabled={selectedCount < 2}
+                  disabled={selectedCount === 1}
                   onClick={() => {
-                    handleGroup();
+                    void handleGroup();
                     setMenu(null);
                   }}
                 >
@@ -1613,7 +1648,10 @@ export const LayerPanel: React.FC<{
                 <button
                   type="button"
                   onClick={() => {
-                    setOtherElementsHidden(excalidrawAPI, menu.node.elementIds);
+                    void host.command({
+                      type: "solo-hidden",
+                      ids: menu.node.elementIds,
+                    });
                     setMenu(null);
                   }}
                 >
@@ -1649,7 +1687,10 @@ export const LayerPanel: React.FC<{
             <button
               type="button"
               onClick={() => {
-                setOtherElementsHidden(excalidrawAPI, eyeMenu.node.elementIds);
+                void host.command({
+                  type: "solo-hidden",
+                  ids: eyeMenu.node.elementIds,
+                });
                 setEyeMenu(null);
               }}
             >
@@ -1658,7 +1699,11 @@ export const LayerPanel: React.FC<{
             <button
               type="button"
               onClick={() => {
-                setElementsHidden(excalidrawAPI, eyeMenu.node.elementIds, true);
+                void host.command({
+                  type: "set-hidden",
+                  ids: eyeMenu.node.elementIds,
+                  hidden: true,
+                });
                 setEyeMenu(null);
               }}
             >
@@ -1668,7 +1713,7 @@ export const LayerPanel: React.FC<{
             <button
               type="button"
               onClick={() => {
-                setAllElementsHidden(excalidrawAPI, false);
+                void host.command({ type: "set-all-hidden", hidden: false });
                 setEyeMenu(null);
               }}
             >
@@ -1677,7 +1722,7 @@ export const LayerPanel: React.FC<{
             <button
               type="button"
               onClick={() => {
-                setAllElementsHidden(excalidrawAPI, true);
+                void host.command({ type: "set-all-hidden", hidden: true });
                 setEyeMenu(null);
               }}
             >

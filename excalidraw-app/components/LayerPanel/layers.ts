@@ -91,6 +91,7 @@ export const getElementDisplayName = (element: ExcalidrawElement): string => {
 export const buildLayerTree = (
   elements: readonly ExcalidrawElement[],
   groupNames: Record<string, string> = {},
+  emptyLayerGroups: Record<string, boolean> = {},
 ): LayerNode[] => {
   const hiddenById = new Map(
     elements.map((element) => [element.id, !!element.hidden]),
@@ -206,6 +207,28 @@ export const buildLayerTree = (
     }
     node.parentId = parentId;
     pushChild(parentId, id);
+  }
+
+  // 空分组：显式创建、还没有成员的分组，作为顶层节点占位显示
+  for (const groupId of Object.keys(emptyLayerGroups)) {
+    if (nodes.has(groupId)) {
+      continue;
+    }
+    nodes.set(groupId, {
+      id: groupId,
+      kind: "group",
+      name: groupNames[groupId] || "新建分组",
+      hidden: false,
+      partiallyHidden: false,
+      locked: false,
+      partiallyLocked: false,
+      elementIds: [],
+      // 排在最上层，创建后能立刻看到
+      zKey: Number.MAX_SAFE_INTEGER,
+      children: [],
+      parentId: null,
+    });
+    pushChild(null, groupId);
   }
 
   // 自底向上汇总

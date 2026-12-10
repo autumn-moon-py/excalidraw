@@ -1,0 +1,36 @@
+.layer-window {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--island-bg-color, #fff);
+  color: var(--color-on-surface, #1b1b1f);
+  font-family: var(--ui-font, system-ui, sans-serif);
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  &__hint {
+    flex: 0 0 auto;
+    padding: 0.5rem;
+    font-size: 0.75rem;
+    opacity: 0.6;
+  }
+
+  &__toast {
+    position: fixed;
+    left: 50%;
+    bottom: 1rem;
+    transform: translateX(-50%);
+    max-width: 90%;
+    padding: 0.4rem 0.75rem;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.78);
+    color: #fff;
+    font-size: 0.75rem;
+    pointer-events: none;
+  }
+}
