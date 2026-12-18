@@ -169,13 +169,26 @@ impl Compiler {
             format!("group-{}", slug(scope))
         };
         groups
-            .names()
+            .entries()
             .into_iter()
-            .filter(|n| !n.trim().is_empty())
-            .map(|name| {
-                let gid = format!("{}-{}", prefix, slug(&name));
+            .filter_map(|entry| {
+                let name = entry.display_name().trim().to_string();
+                if name.is_empty() {
+                    return None;
+                }
+                // 对象形式显式给出 id 时，id 决定分组键，name 只作为图层显示名
+                let explicit = entry
+                    .explicit_id()
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(slug)
+                    .filter(|id| !id.is_empty());
+                let gid = match explicit {
+                    Some(id) => format!("group-{}", id),
+                    None => format!("{}-{}", prefix, slug(&name)),
+                };
                 self.group_names.insert(gid.clone(), name);
-                gid
+                Some(gid)
             })
             .collect()
     }
@@ -1782,6 +1795,38 @@ mod tests {
         let names = scene.group_names();
         assert_eq!(names.get(&a.group_ids[0]).map(String::as_str), Some("楼梯"));
         assert_eq!(names.get(&b.group_ids[0]).map(String::as_str), Some("楼梯"));
+    }
+
+    #[test]
+    fn group_object_decouples_id_and_display_name() {
+        let spec: SceneSpec = serde_json::from_value(json!({
+            "nodes": [
+                {
+                    "name": "A",
+                    "type": "rect",
+                    "at": [10, 10],
+                    "w": 50,
+                    "h": 50,
+                    "group": [
+                        {"name": "厨房", "id": "酒吧-kitchen"},
+                        {"name": "酒吧", "id": "酒吧"}
+                    ]
+                }
+            ]
+        }))
+        .unwrap();
+        let (scene, _) = compile_scene(&spec).unwrap();
+        let a = scene.find("A").unwrap();
+        assert_eq!(
+            a.group_ids,
+            vec!["group-酒吧-kitchen".to_string(), "group-酒吧".to_string()]
+        );
+        let names = scene.group_names();
+        assert_eq!(
+            names.get("group-酒吧-kitchen").map(String::as_str),
+            Some("厨房")
+        );
+        assert_eq!(names.get("group-酒吧").map(String::as_str), Some("酒吧"));
     }
 
     #[test]

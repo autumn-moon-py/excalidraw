@@ -40,24 +40,57 @@ impl Size {
     }
 }
 
+/// 单个分组引用：纯字符串按名称生成 id 与显示名；
+/// 对象形式可显式指定 `id`，让分组 id 与图层面板显示名解耦。
+#[derive(Deserialize, Clone, Debug)]
+#[serde(untagged)]
+pub enum GroupItem {
+    Plain(String),
+    Named {
+        name: String,
+        #[serde(default)]
+        id: Option<String>,
+    },
+}
+
+impl GroupItem {
+    pub fn display_name(&self) -> &str {
+        match self {
+            GroupItem::Plain(name) => name,
+            GroupItem::Named { name, .. } => name,
+        }
+    }
+
+    pub fn explicit_id(&self) -> Option<&str> {
+        match self {
+            GroupItem::Plain(_) => None,
+            GroupItem::Named { id, .. } => id.as_deref(),
+        }
+    }
+}
+
 #[derive(Deserialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum GroupSpec {
-    Single(String),
-    Multi(Vec<String>),
+    Single(GroupItem),
+    Multi(Vec<GroupItem>),
 }
 
 impl GroupSpec {
-    pub fn names(&self) -> Vec<String> {
+    pub fn entries(&self) -> Vec<GroupItem> {
         match self {
-            GroupSpec::Single(name) => {
-                if name.trim().is_empty() {
+            GroupSpec::Single(item) => {
+                if item.display_name().trim().is_empty() {
                     Vec::new()
                 } else {
-                    vec![name.clone()]
+                    vec![item.clone()]
                 }
             }
-            GroupSpec::Multi(list) => list.clone(),
+            GroupSpec::Multi(list) => list
+                .iter()
+                .filter(|item| !item.display_name().trim().is_empty())
+                .cloned()
+                .collect(),
         }
     }
 }

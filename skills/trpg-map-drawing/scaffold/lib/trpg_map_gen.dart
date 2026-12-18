@@ -4,3 +4,4 @@ library trpg_map_gen;
 export 'src/builder.dart' show SceneDoc, buildScene;
 export 'src/export.dart' show exportPlan;
 export 'src/model.dart';
+export 'src/plan_json.dart' show loadPlanFile, parsePlan;

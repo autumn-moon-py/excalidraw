@@ -3,12 +3,17 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'builder.dart';
+import 'cjk_glyphs.dart';
 import 'model.dart';
 import 'png.dart';
 
 /// 渲染 PNG 预览。只画几何与数字编号，中文名以 spec JSON 为准。
-void writePreview(SceneDoc doc, MapPlan plan, String path) {
-  if (doc.nodes.isEmpty) {
+/// 指定 [floor] 时只渲染该层节点。
+void writePreview(SceneDoc doc, MapPlan plan, String path, {String? floor}) {
+  final nodes = floor == null
+      ? doc.nodes
+      : doc.nodes.where((node) => node['floor'] == floor).toList();
+  if (nodes.isEmpty) {
     return;
   }
 
@@ -17,7 +22,7 @@ void writePreview(SceneDoc doc, MapPlan plan, String path) {
   var maxX = double.negativeInfinity;
   var maxY = double.negativeInfinity;
 
-  for (final node in doc.nodes) {
+  for (final node in nodes) {
     final type = node['type'];
     if (type == 'line') {
       final sw = (node['sw'] as num?)?.toDouble() ?? 2;
@@ -37,6 +42,15 @@ void writePreview(SceneDoc doc, MapPlan plan, String path) {
       minY = math.min(minY, y);
       maxX = math.max(maxX, x + _textWidth(node['text'] as String, fs));
       maxY = math.max(maxY, y + fs * 1.2);
+    } else if (type == 'rect' || type == 'ellipse') {
+      final x = (node['x'] as num).toDouble();
+      final y = (node['y'] as num).toDouble();
+      final w = (node['w'] as num).toDouble();
+      final h = (node['h'] as num).toDouble();
+      minX = math.min(minX, x);
+      minY = math.min(minY, y);
+      maxX = math.max(maxX, x + w);
+      maxY = math.max(maxY, y + h);
     }
   }
 
@@ -60,12 +74,22 @@ void writePreview(SceneDoc doc, MapPlan plan, String path) {
     return Offset((x - minX + margin) * scale, (y - minY + margin) * scale);
   }
 
-  for (final node in doc.nodes) {
+  for (final node in nodes) {
     final type = node['type'];
     if (type == 'line') {
       final color = _parseColor(node['stroke'] as String?);
       final sw = ((node['sw'] as num?)?.toDouble() ?? 2) * scale;
       final points = (node['points'] as List).cast<List>();
+      if (node['fill'] != null && points.length >= 3) {
+        final fill = _parseColor(node['fill'] as String?);
+        final poly = points
+            .map((p) => map(
+                  (p[0] as num).toDouble(),
+                  (p[1] as num).toDouble(),
+                ))
+            .toList();
+        _fillPolygon(raster, poly, fill);
+      }
       for (var i = 0; i + 1 < points.length; i++) {
         final a = map(
           (points[i][0] as num).toDouble(),
@@ -84,7 +108,42 @@ void writePreview(SceneDoc doc, MapPlan plan, String path) {
         (node['x'] as num).toDouble(),
         (node['y'] as num).toDouble(),
       );
-      _drawDigits(raster, node['text'] as String, pos.x, pos.y, fs, color);
+      _drawText(raster, node['text'] as String, pos.x, pos.y, fs, color);
+    } else if (type == 'rect') {
+      final color = _parseColor(node['stroke'] as String?);
+      final fill = _parseColor(node['fill'] as String?);
+      final sw = ((node['sw'] as num?)?.toDouble() ?? 2) * scale;
+      final a = map(
+        (node['x'] as num).toDouble(),
+        (node['y'] as num).toDouble(),
+      );
+      final w = (node['w'] as num).toDouble() * scale;
+      final h = (node['h'] as num).toDouble() * scale;
+      if (fill != 0x1e1e1e) {
+        raster.fillRect(a.x, a.y, w, h, fill);
+      }
+      raster.line(a.x, a.y, a.x + w, a.y, color, sw);
+      raster.line(a.x, a.y + h, a.x + w, a.y + h, color, sw);
+      raster.line(a.x, a.y, a.x, a.y + h, color, sw);
+      raster.line(a.x + w, a.y, a.x + w, a.y + h, color, sw);
+    } else if (type == 'ellipse') {
+      final color = _parseColor(node['stroke'] as String?);
+      final fill = _parseColor(node['fill'] as String?);
+      final sw = ((node['sw'] as num?)?.toDouble() ?? 2) * scale;
+      final a = map(
+        (node['x'] as num).toDouble(),
+        (node['y'] as num).toDouble(),
+      );
+      final w = (node['w'] as num).toDouble() * scale;
+      final h = (node['h'] as num).toDouble() * scale;
+      final cx = a.x + w / 2;
+      final cy = a.y + h / 2;
+      final rx = w / 2;
+      final ry = h / 2;
+      if (fill != 0x1e1e1e) {
+        raster.fillEllipse(cx, cy, rx, ry, fill);
+      }
+      raster.strokeEllipse(cx, cy, rx, ry, color, sw);
     }
   }
 
@@ -98,6 +157,40 @@ class Offset {
   final double y;
 
   const Offset(this.x, this.y);
+}
+
+void _fillPolygon(Raster raster, List<Offset> pts, int color) {
+  if (pts.length < 3) {
+    return;
+  }
+  var minY = pts.first.y;
+  var maxY = pts.first.y;
+  for (final p in pts) {
+    minY = math.min(minY, p.y);
+    maxY = math.max(maxY, p.y);
+  }
+  final y0 = minY.floor().clamp(0, raster.height);
+  final y1 = maxY.ceil().clamp(0, raster.height);
+  for (var y = y0; y < y1; y++) {
+    final sy = y + 0.5;
+    final xs = <double>[];
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % pts.length];
+      if ((a.y <= sy && b.y > sy) || (b.y <= sy && a.y > sy)) {
+        final t = (sy - a.y) / (b.y - a.y);
+        xs.add(a.x + (b.x - a.x) * t);
+      }
+    }
+    xs.sort();
+    for (var i = 0; i + 1 < xs.length; i += 2) {
+      final left = xs[i];
+      final right = xs[i + 1];
+      if (right > left) {
+        raster.fillRect(left, y.toDouble(), right - left, 1, color);
+      }
+    }
+  }
 }
 
 double _textWidth(String text, double fs) {
@@ -129,7 +222,7 @@ const Map<String, List<String>> _digitGlyphs = <String, List<String>>{
   '9': <String>['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
 };
 
-void _drawDigits(
+void _drawText(
   Raster raster,
   String text,
   double x,
@@ -137,27 +230,46 @@ void _drawDigits(
   double fs,
   int color,
 ) {
-  final cell = math.max(1.0, fs / 9);
   var cursor = x;
-  for (final code in text.codeUnits) {
-    final glyph = _digitGlyphs[String.fromCharCode(code)];
-    if (glyph == null) {
-      continue;
-    }
-    for (var row = 0; row < glyph.length; row++) {
-      for (var col = 0; col < glyph[row].length; col++) {
-        if (glyph[row][col] == '1') {
-          raster.fillRect(
-            cursor + col * cell,
-            y + row * cell,
-            cell,
-            cell,
-            color,
-          );
+  for (final rune in text.runes) {
+    final ch = String.fromCharCode(rune);
+    final glyph = _digitGlyphs[ch];
+    if (glyph != null) {
+      final cell = math.max(1.0, fs / 9);
+      for (var row = 0; row < glyph.length; row++) {
+        for (var col = 0; col < glyph[row].length; col++) {
+          if (glyph[row][col] == '1') {
+            raster.fillRect(
+              cursor + col * cell,
+              y + row * cell,
+              cell,
+              cell,
+              color,
+            );
+          }
         }
       }
+      cursor += cell * 6;
+      continue;
     }
-    cursor += cell * 6;
+    final cjk = cjkGlyphs[ch];
+    if (cjk != null) {
+      final cell = math.max(1.0, fs / 16);
+      for (var row = 0; row < cjk.length; row++) {
+        for (var col = 0; col < cjk[row].length; col++) {
+          if (cjk[row][col] == '1') {
+            raster.fillRect(
+              cursor + col * cell,
+              y + row * cell,
+              cell + 0.5,
+              cell + 0.5,
+              color,
+            );
+          }
+        }
+      }
+      cursor += fs;
+    }
   }
 }
 
@@ -230,6 +342,39 @@ class Raster {
       final x = x1 + (x2 - x1) * k;
       final y = y1 + (y2 - y1) * k;
       fillRect(x - t / 2, y - t / 2, t, t, color);
+    }
+  }
+
+  void fillEllipse(double cx, double cy, double rx, double ry, int color) {
+    if (rx <= 0 || ry <= 0) {
+      return;
+    }
+    final y0 = (cy - ry).floor().clamp(0, height);
+    final y1 = (cy + ry).ceil().clamp(0, height);
+    for (var y = y0; y < y1; y++) {
+      final dy = (y + 0.5 - cy) / ry;
+      if (dy.abs() >= 1) {
+        continue;
+      }
+      final half = rx * math.sqrt(1 - dy * dy);
+      fillRect(cx - half, y.toDouble(), half * 2, 1, color);
+    }
+  }
+
+  void strokeEllipse(double cx, double cy, double rx, double ry, int color, double thickness) {
+    if (rx <= 0 || ry <= 0) {
+      return;
+    }
+    const steps = 72;
+    var prevX = cx + rx;
+    var prevY = cy;
+    for (var i = 1; i <= steps; i++) {
+      final angle = 2 * math.pi * i / steps;
+      final x = cx + math.cos(angle) * rx;
+      final y = cy + math.sin(angle) * ry;
+      line(prevX, prevY, x, y, color, thickness);
+      prevX = x;
+      prevY = y;
     }
   }
 }
