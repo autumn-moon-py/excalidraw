@@ -2,6 +2,7 @@ import { pointFrom } from "@excalidraw/math";
 
 import { bindOrUnbindBindingElement } from "@excalidraw/element/binding";
 import {
+  detectPathClosure,
   isValidPolygon,
   LinearElementEditor,
   newElementWith,
@@ -21,8 +22,6 @@ import {
   shouldRotateWithDiscreteAngle,
   updateActiveTool,
 } from "@excalidraw/common";
-import { isPathALoop } from "@excalidraw/element";
-
 import { isInvisiblySmallElement } from "@excalidraw/element";
 
 import { CaptureUpdateAction } from "@excalidraw/element";
@@ -239,29 +238,44 @@ export const actionFinalize = register<FormData>({
       }
 
       if (isLinearElement(element) || isFreeDrawElement(element)) {
-        // If the multi point line closes the loop,
-        // set the last point to first point.
-        // This ensures that loop remains closed at different scales.
-        const isLoop = isPathALoop(element.points, appState.zoom.value);
+        const closure = detectPathClosure(element.points, appState.zoom.value);
 
-        if (isLoop && (isLineElement(element) || isFreeDrawElement(element))) {
-          const linePoints = element.points;
-          const firstPoint = linePoints[0];
-          const points: LocalPoint[] = linePoints.map((p, index) =>
-            index === linePoints.length - 1
-              ? pointFrom(firstPoint[0], firstPoint[1])
-              : p,
+        if (closure.closed && isLineElement(element)) {
+          LinearElementEditor.updatePoints(element, scene, closure.points, {
+            polygon: true,
+          });
+        } else if (closure.closed && isFreeDrawElement(element)) {
+          const origin = closure.points[0];
+          const points = closure.points.map((p) =>
+            pointFrom<LocalPoint>(p[0] - origin[0], p[1] - origin[1]),
           );
-          if (isLineElement(element)) {
-            scene.mutateElement(element, {
-              points,
-              polygon: true,
-            });
-          } else {
-            scene.mutateElement(element, {
-              points,
-            });
+          const canRebuildPressures =
+            !element.simulatePressure &&
+            element.pressures.length === element.points.length;
+          let pressures: number[] | undefined;
+
+          if (canRebuildPressures && closure.mode === "segment") {
+            pressures = [
+              element.pressures[closure.sourceStartIndex] ?? 0.5,
+              ...element.pressures.slice(
+                closure.sourceStartIndex,
+                closure.sourceEndIndex + 1,
+              ),
+              element.pressures[closure.sourceEndIndex] ?? 0.5,
+            ];
+          } else if (
+            canRebuildPressures &&
+            closure.points.length !== element.points.length
+          ) {
+            pressures = element.pressures.slice(0, closure.sourceEndIndex + 1);
           }
+
+          scene.mutateElement(element, {
+            points,
+            x: element.x + origin[0],
+            y: element.y + origin[1],
+            ...(pressures ? { pressures } : {}),
+          });
         }
 
         if (isLineElement(element) && !isValidPolygon(element.points)) {

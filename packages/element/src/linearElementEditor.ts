@@ -59,10 +59,11 @@ import {
 
 import { headingIsHorizontal, vectorToHeading } from "./heading";
 import { mutateElement } from "./mutateElement";
+import { detectPathClosure } from "./pathClosure";
 import { getBoundTextElement, handleBindTextResize } from "./textElement";
 import { isArrowElement, isBindingElement, isElbowArrow } from "./typeChecks";
 
-import { ShapeCache, toggleLinePolygonState } from "./shape";
+import { ShapeCache } from "./shape";
 
 import { getLockedLinearCursorAlignSize } from "./sizeHelpers";
 
@@ -73,6 +74,7 @@ import type { Scene } from "./Scene";
 import type {
   NonDeleted,
   ExcalidrawLinearElement,
+  ExcalidrawLineElement,
   ExcalidrawElement,
   ExcalidrawTextElementWithContainer,
   ElementsMap,
@@ -670,40 +672,50 @@ export class LinearElementEditor {
       return editingLinearElement;
     }
 
+    let nextSelectedPointsIndices = selectedPointsIndices;
+
     if (isDragging && selectedPointsIndices) {
-      for (const selectedPoint of selectedPointsIndices) {
-        if (
-          selectedPoint === 0 ||
-          selectedPoint === element.points.length - 1
-        ) {
-          if (isPathALoop(element.points, appState.zoom.value)) {
-            if (isLineElement(element)) {
-              scene.mutateElement(
+      const hasEndpointSelected = selectedPointsIndices.some(
+        (selectedPoint) =>
+          selectedPoint === 0 || selectedPoint === element.points.length - 1,
+      );
+
+      if (hasEndpointSelected) {
+        if (isLineElement(element)) {
+          const closure = detectPathClosure(
+            element.points,
+            appState.zoom.value,
+          );
+          if (closure.closed) {
+            LinearElementEditor.updatePoints(element, scene, closure.points, {
+              polygon: true,
+            });
+            if (closure.mode === "segment") {
+              nextSelectedPointsIndices = null;
+            }
+          }
+        } else if (isPathALoop(element.points, appState.zoom.value)) {
+          for (const selectedPoint of selectedPointsIndices) {
+            if (
+              selectedPoint === 0 ||
+              selectedPoint === element.points.length - 1
+            ) {
+              LinearElementEditor.movePoints(
                 element,
-                {
-                  ...toggleLinePolygonState(element, true),
-                },
-                {
-                  informMutation: false,
-                  isDragging: false,
-                },
+                scene,
+                new Map([
+                  [
+                    selectedPoint,
+                    {
+                      point:
+                        selectedPoint === 0
+                          ? element.points[element.points.length - 1]
+                          : element.points[0],
+                    },
+                  ],
+                ]),
               );
             }
-            LinearElementEditor.movePoints(
-              element,
-              scene,
-              new Map([
-                [
-                  selectedPoint,
-                  {
-                    point:
-                      selectedPoint === 0
-                        ? element.points[element.points.length - 1]
-                        : element.points[0],
-                  },
-                ],
-              ]),
-            );
           }
         }
       }
@@ -717,21 +729,25 @@ export class LinearElementEditor {
       // shift, deselect all points except the one clicked. If holding shift,
       // toggle the point.
       selectedPointsIndices:
-        isDragging || event.shiftKey
+        nextSelectedPointsIndices === null
+          ? null
+          : isDragging || event.shiftKey
           ? !isDragging &&
             event.shiftKey &&
             pointerDownState.prevSelectedPointsIndices?.includes(
               pointerDownState.lastClickedPoint,
             )
-            ? selectedPointsIndices &&
-              selectedPointsIndices.filter(
+            ? nextSelectedPointsIndices &&
+              nextSelectedPointsIndices.filter(
                 (pointIndex) =>
                   pointIndex !== pointerDownState.lastClickedPoint,
               )
-            : selectedPointsIndices
-          : selectedPointsIndices?.includes(pointerDownState.lastClickedPoint)
+            : nextSelectedPointsIndices
+          : nextSelectedPointsIndices?.includes(
+              pointerDownState.lastClickedPoint,
+            )
           ? [pointerDownState.lastClickedPoint]
-          : selectedPointsIndices,
+          : nextSelectedPointsIndices,
       isDragging: false,
       customLineAngle: null,
       initialState: {
@@ -1515,6 +1531,32 @@ export class LinearElementEditor {
     );
   }
 
+  static updatePoints(
+    element: NonDeleted<ExcalidrawLinearElement>,
+    scene: Scene,
+    nextPoints: readonly LocalPoint[],
+    otherUpdates?: {
+      startBinding?: FixedPointBinding | null;
+      endBinding?: FixedPointBinding | null;
+      polygon?: ExcalidrawLineElement["polygon"];
+    },
+  ) {
+    const offsetX = nextPoints[0][0];
+    const offsetY = nextPoints[0][1];
+    const normalizedPoints = nextPoints.map((p) =>
+      pointFrom<LocalPoint>(p[0] - offsetX, p[1] - offsetY),
+    );
+
+    LinearElementEditor._updatePoints(
+      element,
+      scene,
+      normalizedPoints,
+      offsetX,
+      offsetY,
+      otherUpdates,
+    );
+  }
+
   static movePoints(
     element: NonDeleted<ExcalidrawLinearElement>,
     scene: Scene,
@@ -1701,6 +1743,7 @@ export class LinearElementEditor {
     otherUpdates?: {
       startBinding?: FixedPointBinding | null;
       endBinding?: FixedPointBinding | null;
+      polygon?: ExcalidrawLineElement["polygon"];
     },
     options?: {
       isDragging?: boolean;

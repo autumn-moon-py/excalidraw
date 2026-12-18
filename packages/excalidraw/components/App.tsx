@@ -162,6 +162,7 @@ import {
   isInvisiblySmallElement,
   getCornerRadius,
   isPathALoop,
+  detectPathClosure,
   createSrcDoc,
   embeddableURLValidator,
   maybeParseEmbedSrc,
@@ -6735,7 +6736,11 @@ class App extends React.Component<AppProps, AppState> {
           },
         });
       } else {
-        if (isPathALoop(points, this.state.zoom.value)) {
+        if (
+          multiElement.type === "line"
+            ? detectPathClosure(points, this.state.zoom.value).closed
+            : isPathALoop(points, this.state.zoom.value)
+        ) {
           setCursor(this.interactiveCanvas, CURSOR_TYPE.POINTER);
         }
 
@@ -8801,7 +8806,7 @@ class App extends React.Component<AppProps, AppState> {
       // finalize if completing a loop
       if (
         multiElement.type === "line" &&
-        isPathALoop(multiElement.points, this.state.zoom.value)
+        detectPathClosure(multiElement.points, this.state.zoom.value).closed
       ) {
         flushSync(() => {
           this.setState({
