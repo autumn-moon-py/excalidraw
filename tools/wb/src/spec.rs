@@ -159,6 +159,8 @@ pub struct ItemSpec {
     #[serde(default)]
     pub id: Option<String>,
     #[serde(default)]
+    pub seed: Option<u64>,
+    #[serde(default)]
     pub name: Option<String>,
     /// rectangle | diamond | ellipse | text | arrow | line | frame
     #[serde(rename = "type", default, alias = "shape", alias = "kind")]

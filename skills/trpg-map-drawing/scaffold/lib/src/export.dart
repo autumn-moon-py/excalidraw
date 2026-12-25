@@ -8,7 +8,13 @@ import 'preview.dart';
 
 /// 输出 `<basePath>.json`（给 wb build）与预览 PNG，返回 basePath。
 /// 预览同时输出整张 `<basePath>.png` 与逐层 `<basePath>-<楼层>.png`。
-String exportPlan(MapPlan plan, String basePath) {
+/// [hide] 与 [previewSuffix] 只影响预览 PNG，不改变给 wb 的 spec JSON。
+String exportPlan(
+  MapPlan plan,
+  String basePath, {
+  List<String> hide = const <String>[],
+  String previewSuffix = '',
+}) {
   final doc = buildScene(plan);
   final issues = checkScene(doc, plan);
   if (issues.isEmpty) {
@@ -30,9 +36,13 @@ String exportPlan(MapPlan plan, String basePath) {
   final file = File('$basePath.json');
   file.parent.createSync(recursive: true);
   file.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(spec));
-  writePreview(doc, plan, '$basePath.png');
+  final previewBase = previewSuffix.isEmpty
+      ? basePath
+      : '$basePath-$previewSuffix';
+  writePreview(doc, plan, '$previewBase.png', hide: hide);
   for (final floor in plan.floors) {
-    writePreview(doc, plan, '$basePath-${floor.name}.png', floor: floor.name);
+    writePreview(doc, plan, '$previewBase-${floor.name}.png',
+        floor: floor.name, hide: hide);
   }
   return basePath;
 }

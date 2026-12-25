@@ -33,16 +33,30 @@ MapPlan parsePlan(String source) {
     'wallWidth',
     'doorWidth',
     'previewScale',
+    'wallGrouping',
     'floors',
   ]);
   final floorsRaw = root['floors'];
   if (floorsRaw is! List || floorsRaw.isEmpty) {
     throw const FormatException('floors 必须是非空数组');
   }
+  final wallGrouping = _enumValue<WallGrouping>(
+    root['wallGrouping'] ?? 'floor',
+    '根节点.wallGrouping',
+    const <String, WallGrouping>{
+      'floor': WallGrouping.floor,
+      'region': WallGrouping.region,
+    },
+    '墙体分组方式',
+  );
   final floors = <Floor>[];
   for (var i = 0; i < floorsRaw.length; i++) {
     final path = 'floors[$i]';
-    floors.add(_floor(_map(floorsRaw[i], path), path));
+    final floor = _floor(_map(floorsRaw[i], path), path);
+    if (wallGrouping == WallGrouping.region) {
+      _requireGroups(floor, path);
+    }
+    floors.add(floor);
   }
   return MapPlan(
     name: _requiredStr(root, 'name', '根节点'),
@@ -51,8 +65,27 @@ MapPlan parsePlan(String source) {
     wallWidth: _optNum(root, 'wallWidth', 20, '根节点'),
     doorWidth: _optNum(root, 'doorWidth', 10, '根节点'),
     previewScale: _optNum(root, 'previewScale', 0.5, '根节点'),
+    wallGrouping: wallGrouping,
     floors: floors,
   );
+}
+
+/// region 模式下没有楼层结构组兜底，自由墙段与遮挡块必须指明归属图层。
+void _requireGroups(Floor floor, String path) {
+  for (var i = 0; i < floor.walls.length; i++) {
+    final group = floor.walls[i].group;
+    if (group == null || group.isEmpty) {
+      throw FormatException(
+          '$path.walls[$i].group 在 wallGrouping=region 时必须显式指定');
+    }
+  }
+  for (var i = 0; i < floor.masks.length; i++) {
+    final group = floor.masks[i].group;
+    if (group == null || group.isEmpty) {
+      throw FormatException(
+          '$path.masks[$i].group 在 wallGrouping=region 时必须显式指定');
+    }
+  }
 }
 
 Floor _floor(Map<String, dynamic> obj, String path) {

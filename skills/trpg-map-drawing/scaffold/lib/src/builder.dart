@@ -139,15 +139,20 @@ void _buildFloor(SceneDoc doc, MapPlan plan, Floor floor, double ox) {
 
   openings.addAll(_sharedEdgesSameGroup(edges));
 
-  for (final seg in _subtract(_merge(walls), openings)) {
-    final a = seg.horizontal ? Pt(seg.a, seg.coord) : Pt(seg.coord, seg.a);
-    final b = seg.horizontal ? Pt(seg.b, seg.coord) : Pt(seg.coord, seg.b);
-    _line(
-        doc,
-        <Pt>[a, b],
-        wallColor,
-        plan.wallWidth,
-        _groups(layers, layers.structure));
+  if (plan.wallGrouping == WallGrouping.region) {
+    _addRegionWalls(doc, plan, floor, ox, layers, edges, openings);
+    _addDoorMasks(doc, plan, floor, ox, layers);
+  } else {
+    for (final seg in _subtract(_merge(walls), openings)) {
+      final a = seg.horizontal ? Pt(seg.a, seg.coord) : Pt(seg.coord, seg.a);
+      final b = seg.horizontal ? Pt(seg.b, seg.coord) : Pt(seg.coord, seg.b);
+      _line(
+          doc,
+          <Pt>[a, b],
+          wallColor,
+          plan.wallWidth,
+          _groups(layers, layers.structure));
+    }
   }
 
   for (final region in floor.regions) {
@@ -264,6 +269,147 @@ void _buildFloor(SceneDoc doc, MapPlan plan, Floor floor, double ox) {
   }
 }
 
+/// region 模式：所有房间墙体保持全封闭，只扣除同组相邻区域的内部共边；
+/// 门洞与通道口由所属房间的白色覆盖线在显示时盖出缺口，隐藏房间时白线与门
+/// 一并消失，邻近房间墙体自然恢复封闭。共墙在各组生成的重合线几何与种子一致。
+void _addRegionWalls(
+  SceneDoc doc,
+  MapPlan plan,
+  Floor floor,
+  double ox,
+  _FloorLayers layers,
+  List<_Edge> edges,
+  List<_Opening> openings,
+) {
+  final pieces = <_Edge>[];
+  for (final edge in edges) {
+    final applicable = openings
+        .where((opening) => opening.group != null && opening.group == edge.group)
+        .toList();
+    for (final seg in _subtract(
+      <_Seg>[_Seg(edge.horizontal, edge.coord, edge.a, edge.b)],
+      applicable,
+    )) {
+      if (seg.b - seg.a > 0.5) {
+        pieces.add(_Edge(seg.horizontal, seg.coord, seg.a, seg.b, edge.group));
+      }
+    }
+  }
+
+  final order = <String>[];
+  for (final region in floor.regions) {
+    if (!order.contains(region.groupName)) {
+      order.add(region.groupName);
+    }
+  }
+
+  final buckets = <String, List<_Edge>>{};
+  for (final piece in pieces) {
+    final key =
+        '${piece.horizontal ? 'h' : 'v'}_${piece.coord.toStringAsFixed(2)}';
+    buckets.putIfAbsent(key, () => <_Edge>[]).add(piece);
+  }
+  final keys = buckets.keys.toList()..sort();
+  for (final key in keys) {
+    final list = buckets[key]!;
+    final points = <double>[];
+    for (final piece in list) {
+      points
+        ..add(piece.a)
+        ..add(piece.b);
+    }
+    points.sort();
+    final breaks = <double>[];
+    for (final point in points) {
+      if (breaks.isEmpty || (point - breaks.last).abs() > 0.01) {
+        breaks.add(point);
+      }
+    }
+    final horizontal = list.first.horizontal;
+    final coord = list.first.coord;
+    for (var i = 0; i + 1 < breaks.length; i++) {
+      final a = breaks[i];
+      final b = breaks[i + 1];
+      if (b - a <= 0.5) {
+        continue;
+      }
+      final mid = (a + b) / 2;
+      final cover = <String>[];
+      for (final piece in list) {
+        if (piece.a <= mid + 0.01 &&
+            piece.b >= mid - 0.01 &&
+            !cover.contains(piece.group)) {
+          cover.add(piece.group);
+        }
+      }
+      if (cover.isEmpty) {
+        continue;
+      }
+      cover.sort((a, b) => order.indexOf(a).compareTo(order.indexOf(b)));
+      final seed = _seedFor('${floor.name}|$key|'
+          '${a.toStringAsFixed(2)}|${b.toStringAsFixed(2)}');
+      final pa = horizontal ? Pt(a, coord) : Pt(coord, a);
+      final pb = horizontal ? Pt(b, coord) : Pt(coord, b);
+      for (final groupKey in cover) {
+        final layer = layers.resolve(groupKey, layers.structure);
+        _line(doc, <Pt>[pa, pb], wallColor, plan.wallWidth,
+            _groups(layers, layer), seed: seed);
+      }
+    }
+  }
+}
+
+/// 在封闭墙体上，用白色覆盖线盖出门洞/通道口；归门所属房间组，
+/// 放在墙线之后、门扇与开启弧之前，不会遮挡门线，随房间隐藏一起消失。
+void _addDoorMasks(
+  SceneDoc doc,
+  MapPlan plan,
+  Floor floor,
+  double ox,
+  _FloorLayers layers,
+) {
+  for (final region in floor.regions) {
+    if (region.polygon != null) {
+      continue;
+    }
+    final group = _groups(layers, layers.region(region));
+    for (final door in region.doors) {
+      final opening = _opening(plan, region, door, ox);
+      if (opening == null) {
+        continue;
+      }
+      final a = opening.horizontal
+          ? Pt(opening.a, opening.coord)
+          : Pt(opening.coord, opening.a);
+      final b = opening.horizontal
+          ? Pt(opening.b, opening.coord)
+          : Pt(opening.coord, opening.b);
+      doc.nodes.add(<String, dynamic>{
+        'type': 'line',
+        'points': <List<double>>[
+          <double>[a.x, a.y],
+          <double>[b.x, b.y],
+        ],
+        'stroke': '#ffffff',
+        'sw': plan.wallWidth + 8,
+        'rough': 0,
+        'group': group,
+      });
+    }
+  }
+}
+
+/// 由几何生成稳定的 31 位种子，让跨房间重复墙线的手绘抖动完全重合。
+int _seedFor(String key) {
+  var hash = 2166136261;
+  for (final code in key.codeUnits) {
+    hash ^= code;
+    hash = (hash * 16777619) & 0x7fffffff;
+  }
+  final seed = hash & 0x7fffffff;
+  return seed == 0 ? 1 : seed;
+}
+
 void _addPolygon(
   SceneDoc doc,
   MapPlan plan,
@@ -278,12 +424,15 @@ void _addPolygon(
   if (points.length < 3) {
     return;
   }
+  final wallLayer = plan.wallGrouping == WallGrouping.region
+      ? layers.region(region)
+      : layers.structure;
   _line(
       doc,
       <Pt>[...points, points.first],
       wallColor,
       plan.wallWidth,
-      _groups(layers, layers.structure));
+      _groups(layers, wallLayer));
   var cx = 0.0;
   var cy = 0.0;
   for (final p in points) {
@@ -708,7 +857,9 @@ void _addDoor(
     final shift = Pt(inward.x * depth, inward.y * depth);
     final innerA = Pt(outerA.x + shift.x, outerA.y + shift.y);
     final innerB = Pt(outerB.x + shift.x, outerB.y + shift.y);
-    final wallGroup = _groups(layers, layers.structure);
+    final wallGroup = plan.wallGrouping == WallGrouping.region
+        ? group
+        : _groups(layers, layers.structure);
     _line(doc, <Pt>[outerA, innerA], wallColor, plan.wallWidth, wallGroup);
     _line(doc, <Pt>[outerB, innerB], wallColor, plan.wallWidth, wallGroup);
     a = innerA;
@@ -811,8 +962,9 @@ void _line(
   List<Pt> points,
   String color,
   double width,
-  List<Map<String, String>> group,
-) {
+  List<Map<String, String>> group, {
+  int? seed,
+}) {
   if (points.length < 2) {
     return;
   }
@@ -822,6 +974,7 @@ void _line(
     'stroke': color,
     'sw': width,
     'group': group,
+    if (seed != null) 'seed': seed,
   });
 }
 
@@ -859,7 +1012,10 @@ class _Opening {
   final double a;
   final double b;
 
-  _Opening(this.horizontal, this.coord, this.a, this.b);
+  /// 非空时只扣除该组的墙线，用于同组相邻区域的内部共边。
+  final String? group;
+
+  _Opening(this.horizontal, this.coord, this.a, this.b, {this.group});
 }
 
 /// 区域边，带所属组名，用于识别同组相邻区域的内部共边。
@@ -892,7 +1048,7 @@ List<_Opening> _sharedEdgesSameGroup(List<_Edge> edges) {
       final a = math.max(e1.a, e2.a);
       final b = math.min(e1.b, e2.b);
       if (b - a > 0.5) {
-        out.add(_Opening(e1.horizontal, e1.coord, a, b));
+        out.add(_Opening(e1.horizontal, e1.coord, a, b, group: e1.group));
       }
     }
   }

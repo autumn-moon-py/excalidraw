@@ -383,6 +383,9 @@ impl Compiler {
     }
 
     fn apply_meta(&mut self, el: &mut Element, item: &ItemSpec) -> Result<(), String> {
+        if let Some(seed) = item.seed {
+            el.seed = seed;
+        }
         if let Some(groups) = &item.group {
             let scope = self.group_scope(item);
             el.group_ids = self.resolve_groups(groups, &scope);

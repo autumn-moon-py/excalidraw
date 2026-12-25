@@ -8,21 +8,35 @@ import 'model.dart';
 import 'png.dart';
 
 /// 渲染 PNG 预览。只画几何与数字编号，中文名以 spec JSON 为准。
-/// 指定 [floor] 时只渲染该层节点。
-void writePreview(SceneDoc doc, MapPlan plan, String path, {String? floor}) {
-  final nodes = floor == null
+/// 指定 [floor] 时只渲染该层节点；[hide] 按 `图层名` 或 `楼层/图层名`
+/// 隐藏部分房间，仅影响预览 PNG，边界仍按完整楼层计算便于对比。
+void writePreview(
+  SceneDoc doc,
+  MapPlan plan,
+  String path, {
+  String? floor,
+  List<String> hide = const <String>[],
+}) {
+  final floorNodes = floor == null
       ? doc.nodes
       : doc.nodes.where((node) => node['floor'] == floor).toList();
+  if (floorNodes.isEmpty) {
+    return;
+  }
+  final nodes = hide.isEmpty
+      ? floorNodes
+      : floorNodes.where((node) => !_isHidden(node, hide)).toList();
   if (nodes.isEmpty) {
     return;
   }
+  final boundsNodes = hide.isEmpty ? nodes : floorNodes;
 
   var minX = double.infinity;
   var minY = double.infinity;
   var maxX = double.negativeInfinity;
   var maxY = double.negativeInfinity;
 
-  for (final node in nodes) {
+  for (final node in boundsNodes) {
     final type = node['type'];
     if (type == 'line') {
       final sw = (node['sw'] as num?)?.toDouble() ?? 2;
@@ -157,6 +171,57 @@ class Offset {
   final double y;
 
   const Offset(this.x, this.y);
+}
+
+bool _isHidden(Map<String, dynamic> node, List<String> patterns) {
+  final raw = node['group'];
+  if (raw is! List || raw.isEmpty) {
+    return false;
+  }
+  final groups = raw.whereType<Map>().toList();
+  if (groups.isEmpty) {
+    return false;
+  }
+  final layer = groups.first;
+  final floorGroup = groups.length > 1 ? groups[1] : null;
+  final layerName = (layer['name'] as String?) ?? '';
+  final layerId = (layer['id'] as String?) ?? '';
+  final dash = layerId.indexOf('-');
+  final layerKey = dash >= 0 ? layerId.substring(dash + 1) : layerId;
+  final floorName = floorGroup == null
+      ? ''
+      : ((floorGroup['name'] as String?) ?? '');
+  final floorId = floorGroup == null
+      ? ''
+      : ((floorGroup['id'] as String?) ?? '');
+  for (final pattern in patterns) {
+    final value = pattern.trim();
+    if (value.isEmpty) {
+      continue;
+    }
+    final slash = value.indexOf('/');
+    if (slash >= 0) {
+      final floorPart = value.substring(0, slash).trim();
+      final layerPart = value.substring(slash + 1).trim();
+      final floorMatch = floorPart.isEmpty ||
+          floorPart == floorName ||
+          floorPart == floorId;
+      if (!floorMatch) {
+        continue;
+      }
+      if (layerPart == '*' ||
+          layerPart == layerName ||
+          layerPart == layerId ||
+          layerPart == layerKey) {
+        return true;
+      }
+    } else if (value == layerName ||
+        value == layerId ||
+        value == layerKey) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void _fillPolygon(Raster raster, List<Offset> pts, int color) {

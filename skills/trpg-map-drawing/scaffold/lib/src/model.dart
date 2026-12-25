@@ -12,6 +12,9 @@ enum WallSide { north, east, south, west }
 
 enum DoorHinge { near, far }
 
+/// 墙体分组方式：floor 归每层「结构」组，region 归各房间图层组。
+enum WallGrouping { floor, region }
+
 /// 挂在房间边上的一道门。
 class Door {
   final String region;
@@ -253,6 +256,9 @@ class MapPlan {
 
   /// PNG 预览缩放比例。
   final double previewScale;
+
+  /// 墙体分组方式，缺省 floor 保持每层一个「结构」组。
+  final WallGrouping wallGrouping;
   final List<Floor> floors;
 
   const MapPlan({
@@ -262,6 +268,7 @@ class MapPlan {
     this.wallWidth = 20,
     this.doorWidth = 10,
     this.previewScale = 0.5,
+    this.wallGrouping = WallGrouping.floor,
     this.floors = const <Floor>[],
   });
 }
